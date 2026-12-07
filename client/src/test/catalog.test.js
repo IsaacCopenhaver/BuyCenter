@@ -235,3 +235,24 @@ describe('card images', () => {
     expect(placeholderFor(raw)).not.toContain('<')
   })
 })
+
+describe('API cards', () => {
+  const apiCard = {
+    source: 'api',
+    shopifyProductId: '123',
+    name: 'Ahri',
+    printing: 'Normal',
+    setId: 1,
+    set: { id: 1, name: 'Origins' },
+    game: { id: 89, name: 'Riftbound' },
+  }
+
+  it('reads set and game off the card instead of the mock tables', () => {
+    expect(setFor(apiCard)).toEqual({ id: 1, name: 'Origins' })
+    expect(gameFor(apiCard)).toEqual({ id: 89, name: 'Riftbound' })
+  })
+
+  it('reports stock as unknown rather than zero', () => {
+    expect(stockFor(apiCard, 'NM')).toBeNull()
+  })
+})

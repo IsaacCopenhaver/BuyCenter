@@ -446,11 +446,13 @@ export function cardById(id) {
   return cardsById.get(id) ?? null
 }
 
+// API cards carry their own set and game; mock cards are looked up by id.
 export function setFor(card) {
-  return setsById.get(card.setId) ?? null
+  return card.set ?? setsById.get(card.setId) ?? null
 }
 
 export function gameFor(card) {
+  if (card.game) return card.game
   const set = setFor(card)
   return set ? (gamesById.get(set.gameId) ?? null) : null
 }
@@ -620,6 +622,8 @@ const STOCK_CEILING = { NM: 4, LP: 3, MP: 2, HP: 1, DMG: 1 }
  * inventory, which the mirror would carry alongside the price.
  */
 export function stockFor(card, condition) {
+  // No inventory data exists for real cards yet; null means "unknown", not 0.
+  if (card.source === 'api') return null
   // A graded slab is a single copy with one condition: you have it or don't.
   if (isGraded(card)) return hashOf(card.shopifyProductId) % 2
 
