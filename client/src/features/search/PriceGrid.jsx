@@ -33,14 +33,13 @@ function PriceGrid({ card, quantity, onAdd }) {
         <tbody>
           {rows.map((row) => (
             <tr
-              key={row.card.shopifyProductId}
-              className={row.card.shopifyProductId === card.shopifyProductId ? 'is-current' : ''}
+              key={row.card.printing}
+              className={row.card.printing === card.printing ? 'is-current' : ''}
             >
               <th scope="row">{row.card.printing}</th>
               {row.cells.map((cell) => {
-                const label = `${row.card.name}, ${row.card.printing}, ${conditionLabel(
-                  cell.condition,
-                )}: ${money(cell.price)}, ${cell.stock} on hand`
+                const stockText = cell.stock != null ? `, ${cell.stock} on hand` : ''
+                const label = `${row.card.name}, ${row.card.printing}, ${conditionLabel(cell.condition)}: ${money(cell.price)}${stockText}`
 
                 return (
                   <td key={cell.condition} className={cell.stock === 0 ? 'is-empty' : ''}>
