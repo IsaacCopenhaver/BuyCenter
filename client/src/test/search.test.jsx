@@ -68,9 +68,7 @@ describe('search results', () => {
   it('opens on the printing the query matched', async () => {
     const { user, input } = setup()
     await user.type(input, 'shadowless')
-    expect(screen.getByLabelText(/printing of charizard/i)).toHaveValue(
-      'gid://shopify/Product/8841012',
-    )
+    expect(screen.getByLabelText(/printing of charizard/i)).toHaveValue('Shadowless Holofoil')
   })
 
   it('filters to graded only', async () => {

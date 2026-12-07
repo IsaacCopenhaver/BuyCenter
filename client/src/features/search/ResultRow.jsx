@@ -27,16 +27,16 @@ import './ResultRow.css'
  */
 function ResultRow({ group, onAdd, addLabel, gridOpen, onToggleGrid, justAdded }) {
   const { printings } = group
-  const [printingId, setPrintingId] = useState(group.matched.shopifyProductId)
+  const [printingName, setPrintingName] = useState(group.matched.printing)
   // Held as text so the field can be empty mid-edit. Coercing on every
   // keystroke snaps an emptied box back to "1", and the next digit typed
   // lands after it -- clearing and typing 3 would add 13.
   const [quantityText, setQuantityText] = useState('1')
   const quantity = Math.max(1, Math.floor(Number(quantityText)) || 1)
 
-  // Falls back to the matched printing if the selected id is somehow absent,
+  // Falls back to the matched printing if the selected printing is somehow absent,
   // so the row can never render against an undefined card.
-  const card = printings.find((p) => p.shopifyProductId === printingId) ?? group.matched
+  const card = printings.find((p) => p.printing === printingName) ?? group.matched
   const graded = isGraded(card)
   const [condition, setCondition] = useState(defaultCondition(group.matched))
 
@@ -92,9 +92,11 @@ function ResultRow({ group, onAdd, addLabel, gridOpen, onToggleGrid, justAdded }
         {/* On hand at the condition currently selected, not across all of
             them -- a NM copy and a HP copy are different things on the shelf,
             and the number is only useful if it tracks the picker. */}
-        <span className={`stock${stock === 0 ? ' is-out' : ''}`}>
-          {stock === 0 ? 'none on hand' : `${stock} on hand`}
-        </span>
+        {stock != null && (
+          <span className={`stock${stock === 0 ? ' is-out' : ''}`}>
+            {stock === 0 ? 'none on hand' : `${stock} on hand`}
+          </span>
+        )}
 
         <div className="result-prices">
           <span className="result-buy">{money(buy)}</span>
@@ -109,12 +111,12 @@ function ResultRow({ group, onAdd, addLabel, gridOpen, onToggleGrid, justAdded }
           <label className="result-control result-printing">
             <span className="muted">Printing</span>
             <select
-              value={card.shopifyProductId}
-              onChange={(e) => setPrintingId(e.target.value)}
+              value={card.printing}
+              onChange={(e) => setPrintingName(e.target.value)}
               aria-label={`Printing of ${card.name}`}
             >
               {printings.map((printing) => (
-                <option key={printing.shopifyProductId} value={printing.shopifyProductId}>
+                <option key={printing.printing} value={printing.printing}>
                   {printing.printing}
                 </option>
               ))}
