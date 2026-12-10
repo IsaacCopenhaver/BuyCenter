@@ -17,6 +17,20 @@ function phoneDigits() {
     return fn('regexp_replace', col('phoneNumber'), '[^0-9]', '', 'g')
 }
 
+// US and Canada only for now: 10 digits, or 11 starting with 1. A leading +
+// means the country code was typed, so it must be +1 -- otherwise "+55 ..."
+// (Brazil) with 10 digits would be misread as a US number.
+function toE164(phone) {
+    const digits = phone.replace(/\D/g, '')
+
+    if (phone.startsWith('+')) {
+        return digits.length === 11 && digits.startsWith('1') ? `+${digits}` : null
+    }
+    if (digits.length === 10) return `+1${digits}`
+    if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`
+    return null
+}
+
 // Each word must match at least one field, so "john smith", "smith, john"
 // and "john 4567" all find John Smith. Phones compare digits only, so any
 // typed format matches any stored format, but only for words made of phone
@@ -92,12 +106,12 @@ function parseNewCustomer(body) {
     }
 
     if (values.phoneNumber) {
-        const digits = values.phoneNumber.replace(/\D/g, '')
+        const e164 = PHONE_PATTERN.test(values.phoneNumber) ? toE164(values.phoneNumber) : null
 
-        if (!PHONE_PATTERN.test(values.phoneNumber) ||
-            digits.length < 7 || digits.length > 15) {
-            return { error: 'phoneNumber must have 7 to 15 digits and only digits, spaces, or + ( ) . -' }
+        if (!e164) {
+            return { error: 'phoneNumber must be a US or Canadian number: 10 digits, optionally starting with 1 or +1' }
         }
+        values.phoneNumber = e164
     }
 
     return { values }
