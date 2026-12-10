@@ -168,11 +168,17 @@ endpoints is the next step.
 **Customer search.** `q` is split into words, and every word must match the
 first name, last name, email, or phone, so `john smith`, `smith, john`, and
 `john 4567` all find John Smith. Phones compare digits only, so any typed
-format matches any stored format.
+format matches any stored format. Only words made of phone characters
+(digits, spaces, `+ ( ) . -`) search phones, so an email containing digits
+does not match phone numbers.
 
 **Customers created in BuyCenter** are saved locally with
 `shopifyCustomerId: null`, meaning "not in Shopify yet". Creating them in
 Shopify is part of the later Shopify customer sync.
+
+**Phone numbers are stored in E.164** (`+15551234567`), the format Shopify
+uses. US and Canadian numbers only for now: 10 digits, optionally starting
+with `1` or `+1`. Anything else is rejected with 400.
 
 ## Client
 
@@ -455,8 +461,9 @@ anonymous caller if someone deliberately moves it above the guard.
   customers created in Shopify do not reach BuyCenter yet.
 - **Duplicate customer check is not race-proof.** `POST /api/customers`
   checks for an existing email or phone, then inserts; two simultaneous
-  requests for the same person could both pass. Phone duplicates compare
-  digits exactly, so `555-123-4567` and `+1 555 123 4567` are not caught yet.
+  requests for the same person could both pass.
+- **US and Canadian phone numbers only.** International numbers are
+  rejected until there is a need for them.
 - **No customers page.** Customers can be created inline when opening a cart,
   but there is nowhere to list, search, or edit them afterwards. The
   dashboard's Customers tile lands on the cart list.
