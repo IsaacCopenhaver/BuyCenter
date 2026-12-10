@@ -19,7 +19,8 @@ function phoneDigits() {
 
 // Each word must match at least one field, so "john smith", "smith, john"
 // and "john 4567" all find John Smith. Phones compare digits only, so any
-// typed format matches any stored format.
+// typed format matches any stored format, but only for words made of phone
+// characters; otherwise "pat7@x.com" would match every phone with a 7.
 function buildSearchWhere(search) {
     const words = search.split(/[\s,]+/).filter(Boolean)
 
@@ -34,7 +35,7 @@ function buildSearchWhere(search) {
         
             const digits = word.replace(/\D/g, '')
 
-            if (digits) {
+            if (digits && PHONE_PATTERN.test(word)) {
                 matches.push(where(phoneDigits(), { [Op.like]: `%${digits}%` }))
             }
 
