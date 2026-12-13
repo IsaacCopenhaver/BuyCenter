@@ -263,3 +263,38 @@ describe('the add banner', () => {
     expect(banner.parentElement).toBe(document.body)
   })
 })
+
+describe('live catalog (source="api")', () => {
+  const ahri = {
+    shopifyProductId: '1',
+    name: 'Ahri',
+    marketPrice: { Normal: { market: 2.5 }, Foil: { market: 9 } },
+    CardSet: { id: 1, name: 'Origins', Game: { id: 89, name: 'Riftbound' } },
+  }
+
+  function stubFetch(status, body) {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: status < 300, status, json: async () => body }))
+  }
+
+  async function searchFor(text) {
+    const user = userEvent.setup()
+    render(<CardSearch source="api" />)
+    await user.type(screen.getByRole('searchbox'), text)
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows API results with the server total and hides the mock-only filters', async () => {
+    stubFetch(200, { data: [ahri], pagination: { total: 40 } })
+    await searchFor('ahri')
+    expect(await screen.findByText('40 cards — showing the first 25')).toBeInTheDocument()
+    expect(rows()).toHaveLength(1)
+    expect(screen.queryByText('All games')).not.toBeInTheDocument()
+  })
+
+  it('says so when the search fails', async () => {
+    stubFetch(500, { error: 'Failed to fetch cards' })
+    await searchFor('ahri')
+    expect(await screen.findByText('Search failed: Failed to fetch cards')).toBeInTheDocument()
+  })
+})

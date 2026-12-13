@@ -11,6 +11,7 @@ import {
 import Banner from '@/shared/ui/Banner.jsx'
 import CardImage from '@/shared/ui/CardImage.jsx'
 import ResultRow from './ResultRow.jsx'
+import { useCardSearch } from './useCardSearch.js'
 import './CardSearch.css'
 
 const LIMIT = 25
@@ -23,11 +24,11 @@ const FEEDBACK_MS = 2600
  * difference between the two uses, so the cart and the search page can never
  * drift apart on how a card is found or displayed.
  *
- * Searching is synchronous against the dummy catalog today. When this moves to
- * GET /api/cards the `results` memo becomes a fetch with debounce, and nothing
- * else in this file changes.
+ * `source="api"` searches GET /api/cards through useCardSearch. The default
+ * still searches the dummy catalog, which the cart page uses until it moves
+ * to the API as well.
  */
-export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' }) {
+export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add', source = 'mock' }) {
   const [query, setQuery] = useState('')
   const [gameId, setGameId] = useState('')
   const [setId, setSetId] = useState('')
@@ -44,10 +45,18 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
     [gameId],
   )
 
-  const results = useMemo(
-    () => searchResults(query, { gameId, setId, type }),
-    [query, gameId, setId, type],
+  const live = source === 'api'
+
+  // Hooks can't be called conditionally, so both sources are always set up
+  // and `live` decides which one does any work.
+  const mockResults = useMemo(
+    () => (live ? [] : searchResults(query, { gameId, setId, type })),
+    [live, query, gameId, setId, type],
   )
+  const remote = useCardSearch(query, { enabled: live, limit: LIMIT })
+
+  const results = live ? remote.groups : mockResults
+  const total = live ? remote.total : mockResults.length
 
   // The confirmation clears itself; without the timer it would sit there
   // claiming the last card was "just added" minutes later.
@@ -59,6 +68,15 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
 
   const shown = results.slice(0, LIMIT)
   const searching = query.trim().length > 0
+
+  function countText() {
+    if (!searching) return 'Type to search the catalog.'
+    if (live && remote.error) return `Search failed: ${remote.error}`
+    if (live && remote.loading) return 'Searching…'
+    if (total === 0) return 'No cards match.'
+    const more = total > LIMIT ? ` — showing the first ${LIMIT}` : ''
+    return `${total} card${total === 1 ? '' : 's'}${more}`
+  }
 
   function changeGame(next) {
     setGameId(next)
@@ -97,46 +115,48 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Name, number, set, printing, or cert number"
+            placeholder={live ? 'Card name' : 'Name, number, set, printing, or cert number'}
             autoFocus={autoFocus}
             autoComplete="off"
           />
         </label>
 
-        <div className="search-filters">
-          <label>
-            <span className="muted">Game</span>
-            <select value={gameId} onChange={(e) => changeGame(e.target.value)}>
-              <option value="">All games</option>
-              {GAMES.map((game) => (
-                <option key={game.id} value={game.id}>
-                  {game.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        {!live && (
+          <div className="search-filters">
+            <label>
+              <span className="muted">Game</span>
+              <select value={gameId} onChange={(e) => changeGame(e.target.value)}>
+                <option value="">All games</option>
+                {GAMES.map((game) => (
+                  <option key={game.id} value={game.id}>
+                    {game.name}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label>
-            <span className="muted">Set</span>
-            <select value={setId} onChange={(e) => setSetId(e.target.value)}>
-              <option value="">All sets</option>
-              {setsForGame.map((set) => (
-                <option key={set.id} value={set.id}>
-                  {set.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label>
+              <span className="muted">Set</span>
+              <select value={setId} onChange={(e) => setSetId(e.target.value)}>
+                <option value="">All sets</option>
+                {setsForGame.map((set) => (
+                  <option key={set.id} value={set.id}>
+                    {set.name}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label>
-            <span className="muted">Type</span>
-            <select value={type} onChange={(e) => setType(e.target.value)}>
-              <option value="">Raw and graded</option>
-              <option value="raw">Raw only</option>
-              <option value="graded">Graded only</option>
-            </select>
-          </label>
-        </div>
+            <label>
+              <span className="muted">Type</span>
+              <select value={type} onChange={(e) => setType(e.target.value)}>
+                <option value="">Raw and graded</option>
+                <option value="raw">Raw only</option>
+                <option value="graded">Graded only</option>
+              </select>
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Both messages share one live region. A screen reader hears the result
@@ -146,15 +166,7 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
       {/* Just the count now. The add confirmation moved to the banner, which
           is the live region that announces it -- leaving it here too would
           have a screen reader read every add twice. */}
-      <p className="search-count muted">
-        {!searching
-          ? 'Type to search the catalog.'
-          : results.length === 0
-            ? 'No cards match.'
-            : `${results.length} card${results.length === 1 ? '' : 's'}${
-                results.length > LIMIT ? ` — showing the first ${LIMIT}` : ''
-              }`}
-      </p>
+      <p className="search-count muted">{countText()}</p>
 
       <Banner onDismiss={added ? () => setAdded(null) : undefined}>
         {added && (
