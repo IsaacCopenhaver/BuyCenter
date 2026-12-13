@@ -194,6 +194,7 @@ function ResultRow({ group, onAdd, addLabel, gridOpen, onToggleGrid, justAdded }
       {gridOpen && (
         <PriceGrid
           card={card}
+          printings={printings}
           quantity={quantity}
           onAdd={onAdd ? (printing, options) => commit({ ...options, card: printing }) : null}
         />

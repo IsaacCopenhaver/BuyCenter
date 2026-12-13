@@ -211,6 +211,13 @@ describe('price grid', () => {
     expect(conditions).toHaveLength(1)
     expect(rows[0].cells[0].condition).toBe('GRADED')
   })
+
+  it('uses the printings it is given, for cards with no mock siblings', () => {
+    const normal = { source: 'api', shopifyProductId: '1', printing: 'Normal', gradingId: null, buyPrice: null }
+    const foil = { ...normal, printing: 'Foil' }
+    const { rows } = priceGrid(normal, [normal, foil])
+    expect(rows.map((r) => r.card.printing)).toEqual(['Normal', 'Foil'])
+  })
 })
 
 describe('card images', () => {

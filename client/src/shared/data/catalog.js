@@ -641,12 +641,12 @@ export function stockFor(card, condition) {
  *
  * Graded cards collapse to one cell, because the slab fixes both axes.
  */
-export function priceGrid(card) {
+export function priceGrid(card, printings = printingsFor(card)) {
   const conditions = isGraded(card) ? [{ code: GRADED, label: conditionLabel(GRADED) }] : CONDITIONS
 
   return {
     conditions,
-    rows: printingsFor(card).map((printing) => ({
+    rows: printings.map((printing) => ({
       card: printing,
       cells: conditions.map((c) => ({
         condition: c.code,

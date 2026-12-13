@@ -9,8 +9,8 @@ import './PriceGrid.css'
  * that exact combination -- clicking one adds at that printing and condition
  * rather than making them add the default and correct it twice.
  */
-function PriceGrid({ card, quantity, onAdd }) {
-  const { conditions, rows } = priceGrid(card)
+function PriceGrid({ card, printings, quantity, onAdd }) {
+  const { conditions, rows } = priceGrid(card, printings)
 
   return (
     <div className="grid-wrap">
