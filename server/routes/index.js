@@ -2,6 +2,8 @@ import { Router } from 'express'
 import authRouter from './auth.js'
 import { requireAuth } from '../middleware/requireAuth.js'
 import cardsRouter from './cards.js'
+import gamesRouter from './games.js'
+import setsRouter from './sets.js'
 import cartsRouter from './carts.js'
 import usersRouter from './users.js'
 import customersRouter from './customers.js'
@@ -18,6 +20,10 @@ router.use('/auth', authRouter)
 // line. It's guarded by default; a new router only reaches an anonymous
 // caller if someone deliberately moves it above the guard.
 router.use(requireAuth)
+
+// Protected catalog lookup routes
+router.use('/games', gamesRouter)
+router.use('/sets', setsRouter)
 
 // Protected card routes
 router.use('/cards', cardsRouter)
