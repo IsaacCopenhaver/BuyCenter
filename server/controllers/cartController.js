@@ -1,5 +1,7 @@
+import { Op, fn, col, literal } from 'sequelize'
 import sequelize from '../db/database.js'
-import { Cart, CartItem, Customer, User } from '../models/index.js'
+import { BuyTransaction, Card, Cart, CartItem, Customer, User } from '../models/index.js'
+import { cardSetInclude } from '../utils/cardIncludes.js'
 import { parseBodyId, parseId } from '../utils/parseId.js'
 import { paginationMeta, parsePagination } from '../utils/pagination.js'
 import { USER_PUBLIC_ATTRIBUTES } from '../models/User.js'
@@ -87,13 +89,25 @@ export async function getCart(req, res) {
         const cart = await Cart.findByPk(id, {
             include: [
                 { model: Customer, as: 'customer', attributes: CUSTOMER_ATTRIBUTES },
-                { model: CartItem, as: 'items'},
+                {
+                    model: CartItem,
+                    as: 'items',
+                    // Each line carries its card (with set and game) so the cart
+                    // page needs no second request per card.
+                    include: [{ model: Card, include: [cardSetInclude()] }],
+                },
                 {
                     model: User,
                     as: 'buyers',
                     attributes: USER_PUBLIC_ATTRIBUTES,
                     // Hide the cart_buyers join-table columns on each buyer.
                     through: { attributes: [] },
+                },
+                // Null until the cart is checked out.
+                {
+                    model: BuyTransaction,
+                    as: 'transaction',
+                    include: [{ model: User, as: 'completedBy', attributes: USER_PUBLIC_ATTRIBUTES }],
                 },
             ],
             order: [[{ model: CartItem, as: 'items' }, 'id', 'ASC']],
@@ -127,6 +141,7 @@ export async function getCarts(req, res) {
 
         const { page, limit, offset } = pagination
         const { status } = req.query
+        const buyerId = parseId(req.query.buyerId)
 
         if (status !== undefined &&
             status !== '' &&
@@ -136,10 +151,25 @@ export async function getCarts(req, res) {
                 })
             }
 
+        if (buyerId === null) {
+            return res.status(400).json({
+                error: 'buyerId must be a positive integer'
+            })
+        }
+
         const where = {}
 
         if (status) {
             where.status = status
+        }
+
+        // A subquery rather than a join on buyers: a join would add one row
+        // per buyer and break the page's count and limit. buyerId is a parsed
+        // integer, so interpolating it is safe.
+        if (buyerId) {
+            where.id = {
+                [Op.in]: literal(`(SELECT "cartId" FROM cart_buyers WHERE "userId" = ${buyerId})`),
+            }
         }
 
         const { count, rows } = await Cart.findAndCountAll({
@@ -154,8 +184,13 @@ export async function getCarts(req, res) {
             order: [['createdAt', 'DESC'], ['id', 'DESC']],
         })
 
+        const summaries = await summarizeCarts(rows.map((cart) => cart.id))
+
         return res.json({
-            data: rows,
+            data: rows.map((cart) => ({
+                ...cart.toJSON(),
+                ...summaries.get(cart.id),
+            })),
             pagination: paginationMeta(page, limit, count)
         })
     } catch (error) {
@@ -164,6 +199,55 @@ export async function getCarts(req, res) {
             error: 'Failed to fetch carts'
         })
     }
+}
+
+// Buyers, card count and total for a page of carts. Two small queries keyed
+// on the page's ids, rather than joins on the page query itself: has-many
+// joins multiply rows, which breaks both limit and the total count.
+// total is a DECIMAL string, like every money column.
+async function summarizeCarts(cartIds) {
+    const summaries = new Map(
+        cartIds.map((id) => [id, { buyers: [], cardCount: 0, total: '0.00' }])
+    )
+
+    if (cartIds.length === 0) {
+        return summaries
+    }
+
+    const totals = await CartItem.findAll({
+        attributes: [
+            'cartId',
+            [fn('SUM', col('quantity')), 'cardCount'],
+            [fn('SUM', literal('"quantity" * "offerPrice"')), 'total'],
+        ],
+        where: { cartId: cartIds },
+        group: ['cartId'],
+        raw: true,
+    })
+
+    for (const row of totals) {
+        const summary = summaries.get(row.cartId)
+        summary.cardCount = Number(row.cardCount)
+        summary.total = Number(row.total).toFixed(2)
+    }
+
+    const withBuyers = await Cart.findAll({
+        attributes: ['id'],
+        where: { id: cartIds },
+        include: [{
+            model: User,
+            as: 'buyers',
+            attributes: USER_PUBLIC_ATTRIBUTES,
+            through: { attributes: [] },
+        }],
+        order: [[{ model: User, as: 'buyers' }, 'id', 'ASC']],
+    })
+
+    for (const cart of withBuyers) {
+        summaries.get(cart.id).buyers = cart.buyers
+    }
+
+    return summaries
 }
 
 export async function addCartBuyer(req, res) {
