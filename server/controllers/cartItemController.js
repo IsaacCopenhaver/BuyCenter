@@ -240,6 +240,110 @@ export async function addCartItem(req, res) {
     }
 }
 
+const MAX_BULK_ITEMS = 200
+const BULK_FIELDS = ['id', 'offerPrice', 'condition', 'printing']
+
+// Changes several lines of one cart in a single transaction, so "set the
+// whole cart to $X" and its undo either land together or not at all.
+// Body: { items: [{ id, offerPrice?, condition?, printing? }, ...] }
+// Unlike PATCH on one item this does not merge lines that end up identical:
+// an undo has to put every row back under the id it was snapshotted with.
+export async function bulkUpdateCartItems(req, res) {
+    try {
+        const cartId = parseId(req.params.id)
+
+        if (!cartId) {
+            return res.status(400).json({
+                error: 'Cart ID must be a positive integer'
+            })
+        }
+
+        const entries = req.body?.items
+
+        if (!Array.isArray(entries) || entries.length === 0 || entries.length > MAX_BULK_ITEMS) {
+            return res.status(400).json({
+                error: `items must be an array of 1 to ${MAX_BULK_ITEMS} entries`
+            })
+        }
+
+        const changes = []
+
+        for (const entry of entries) {
+            if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+                return res.status(400).json({ error: 'Each entry must be an object' })
+            }
+
+            const unknownFields = Object.keys(entry).filter((key) => !BULK_FIELDS.includes(key))
+
+            if (unknownFields.length > 0) {
+                return res.status(400).json({
+                    error: `Only ${BULK_FIELDS.join(', ')} are accepted (got: ${unknownFields.join(', ')})`
+                })
+            }
+
+            const id = parseBodyId(entry.id)
+
+            if (!id) {
+                return res.status(400).json({ error: 'Each entry needs a positive integer id' })
+            }
+
+            const { error, values } = validateItemFields(entry, { partial: true })
+
+            if (error) {
+                return res.status(400).json({ error })
+            }
+
+            if (Object.keys(values).length === 0) {
+                return res.status(400).json({ error: `Nothing to update for item ${id}` })
+            }
+
+            changes.push({ id, values })
+        }
+
+        if (new Set(changes.map((change) => change.id)).size !== changes.length) {
+            return res.status(400).json({ error: 'Each item may appear only once' })
+        }
+
+        const result = await sequelize.transaction(async (transaction) => {
+            const { response } = await lockEditableCart(cartId, transaction)
+
+            if (response) {
+                return response
+            }
+
+            // Scoped to the cart in the URL, like the single-item routes.
+            const items = await CartItem.findAll({
+                where: { cartId, id: changes.map((change) => change.id) },
+                transaction,
+            })
+
+            if (items.length !== changes.length) {
+                return {
+                    status: 404,
+                    body: { error: `One or more items were not found in cart ${cartId}` },
+                }
+            }
+
+            const byId = new Map(items.map((item) => [item.id, item]))
+
+            for (const { id, values } of changes) {
+                const item = byId.get(id)
+                item.set(values)
+                await item.save({ transaction })
+            }
+
+            return { status: 204 }
+        })
+
+        return sendResult(res, result)
+    } catch (error) {
+        console.error('Failed to bulk update cart items: ', error)
+        return res.status(500).json({
+            error: 'Failed to update cart items'
+        })
+    }
+}
+
 export async function deleteCartItem(req, res) {
     try {
         const cartId = parseId(req.params.id)
