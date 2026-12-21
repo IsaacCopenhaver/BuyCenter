@@ -2,7 +2,10 @@ import { useId, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import AppBar from '@/shared/ui/AppBar.jsx'
 import { useAuth } from '@/features/auth/AuthContext.jsx'
-import { customerName, staffName, useData } from '@/shared/data/store.jsx'
+import { customerName, staffName } from '@/shared/data/store.jsx'
+import { createCart } from '@/shared/data/cartsApi.js'
+import { useCustomers } from './useCustomers.js'
+import { useStaff } from './useStaff.js'
 import './NewCustomerForm.css'
 import './BuyerPicker.css'
 
@@ -18,12 +21,14 @@ import './BuyerPicker.css'
 export default function NewCart() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { customers, staff, createCart, addCustomer } = useData()
+  const { customers, error: customersError, addCustomer } = useCustomers()
+  const { staff } = useStaff()
 
   const [customerId, setCustomerId] = useState('')
   const [buyerIds, setBuyerIds] = useState([user.id])
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [draft, setDraft] = useState({ firstName: '', lastName: '', phoneNumber: '', email: '' })
   const contactId = useId()
 
@@ -38,7 +43,7 @@ export default function NewCart() {
     setError('')
   }
 
-  function saveCustomer() {
+  async function saveCustomer() {
     // firstName and lastName are NOT NULL on the Customer model, so neither
     // is optional here.
     if (!draft.firstName.trim() || !draft.lastName.trim()) {
@@ -54,26 +59,42 @@ export default function NewCart() {
     }
     // Select them straight away -- making a customer and then having to find
     // them in the list again is a pointless second step.
-    setCustomerId(String(addCustomer(draft)))
-    setAdding(false)
+    setSaving(true)
+    try {
+      const customer = await addCustomer(draft)
+      setCustomerId(String(customer.id))
+      setAdding(false)
+    } catch (err) {
+      // The server has rules the form can't see, like a phone number or email
+      // that already belongs to someone.
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
   }
 
-  // The signed-in user is always assignable, even though the dummy staff list
-  // can't know who they are.
+  // The signed-in user comes first and is always assignable.
   const assignable = [user, ...staff.filter((s) => s.id !== user.id)]
 
   function toggleBuyer(id) {
     setBuyerIds((prev) => (prev.includes(id) ? prev.filter((b) => b !== id) : [...prev, id]))
   }
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault()
     if (!customerId) {
       setError('Pick a customer — a cart belongs to one.')
       return
     }
-    const id = createCart({ customerId, buyerIds })
-    navigate(`/app/carts/${id}`, { replace: true })
+    setSaving(true)
+    try {
+      // The <select> holds its value as text; the API wants the number.
+      const cart = await createCart({ customerId: Number(customerId), buyerIds })
+      navigate(`/app/carts/${cart.id}`, { replace: true })
+    } catch (err) {
+      setError(err.message)
+      setSaving(false)
+    }
   }
 
   return (
@@ -173,7 +194,7 @@ export default function NewCart() {
                 <div className="field-actions">
                   {/* type="button": this sits inside the cart form, and a bare
                       button would submit that instead of saving the customer. */}
-                  <button type="button" onClick={saveCustomer}>
+                  <button type="button" onClick={saveCustomer} disabled={saving}>
                     Save customer
                   </button>
                   <button type="button" className="panel-toggle" onClick={() => setAdding(false)}>
@@ -190,14 +211,20 @@ export default function NewCart() {
             <fieldset className="fieldset">
               <legend>Buyers</legend>
               <p className="muted fieldset-hint">
-                Staff credited with this buy. More than one can work a single cart.
+                Staff credited with this buy. More than one can work a single cart. You are
+                added automatically, and anyone on the cart can hand it off later from the
+                cart page.
               </p>
               <div className="check-list">
                 {assignable.map((person) => (
                   <label key={person.id} className="check">
+                    {/* The server adds whoever creates a cart as a buyer, so on
+                        this page the box can't be turned off. It is not a
+                        lock on the cart: the buyers can be changed afterwards. */}
                     <input
                       type="checkbox"
                       checked={buyerIds.includes(person.id)}
+                      disabled={person.id === user.id}
                       onChange={() => toggleBuyer(person.id)}
                     />
                     <span>
@@ -209,21 +236,18 @@ export default function NewCart() {
               </div>
             </fieldset>
 
-            {error && (
+            {(error || customersError) && (
               <p className="error" role="alert">
-                {error}
+                {error || `Couldn't load customers: ${customersError}`}
               </p>
             )}
 
-            <button type="submit" className="button-primary">
+            <button type="submit" className="button-primary" disabled={saving}>
               Create cart
             </button>
           </form>
         </section>
 
-        <p className="hint muted">
-          Customers are dummy records. A real one comes from the Shopify customer mirror.
-        </p>
       </main>
     </>
   )

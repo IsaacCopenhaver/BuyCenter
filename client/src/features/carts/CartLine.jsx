@@ -2,15 +2,13 @@ import CardImage from '@/shared/ui/CardImage.jsx'
 import NumberField from '@/shared/ui/NumberField.jsx'
 import {
   CONDITIONS,
-  cardById,
   conditionLabel,
   gradeLabel,
   isGraded,
   money,
-  priceFor,
-  printingsFor,
   setFor,
 } from '@/shared/data/catalog.js'
+import { suggestedOffer } from '@/shared/data/offers.js'
 import { lineTotal } from '@/shared/data/store.jsx'
 import './CartLine.css'
 
@@ -20,12 +18,15 @@ import './CartLine.css'
  *
  * `locked` is a completed cart -- a historical record rather than something
  * still being negotiated -- so every control is read-only.
+ *
+ * `item` arrives already joined to its card (`item.card` is the printing the
+ * line is on, `item.printings` every printing the card has), and
+ * `updateItem(itemId, patch)` / `removeItem(itemId)` are the cart's actions.
  */
-export default function CartLine({ item, cartId, locked, flashed, updateItem, removeItem }) {
-  const card = cardById(item.cardId)
+export default function CartLine({ item, locked, flashed, updateItem, removeItem }) {
+  const { card, printings } = item
   const graded = isGraded(card)
-  const suggested = priceFor(card, 'buyPrice', item.condition)
-  const printings = printingsFor(card)
+  const suggested = suggestedOffer(card, item.condition)
 
   return (
     <li key={item.id} className={`line${flashed ? ' is-flash' : ''}`}>
@@ -51,21 +52,20 @@ export default function CartLine({ item, cartId, locked, flashed, updateItem, re
 
       <label className="line-control line-printing">
         <span className="muted">Printing</span>
-        {/* Each printing is its own catalog row, so switching one
-                  repoints the line at a sibling card. A slab's printing
-                  is fixed by the grade on it, so graded lines read it
-                  back instead of offering a choice. */}
+        {/* The line stores its printing by name. A slab's printing is
+                  fixed by the grade on it, so graded lines read it back
+                  instead of offering a choice. */}
         {graded || printings.length < 2 ? (
           <input type="text" value={card.printing} disabled readOnly />
         ) : (
           <select
-            value={card.shopifyProductId}
+            value={item.printing}
             disabled={locked}
-            onChange={(e) => updateItem(cartId, item.id, { cardId: e.target.value })}
+            onChange={(e) => updateItem(item.id, { printing: e.target.value })}
             aria-label={`Printing of ${card.name}`}
           >
             {printings.map((option) => (
-              <option key={option.shopifyProductId} value={option.shopifyProductId}>
+              <option key={option.printing} value={option.printing}>
                 {option.printing}
               </option>
             ))}
@@ -82,7 +82,7 @@ export default function CartLine({ item, cartId, locked, flashed, updateItem, re
           max={graded ? 1 : undefined}
           value={item.quantity}
           disabled={locked || graded}
-          onCommit={(quantity) => updateItem(cartId, item.id, { quantity })}
+          onCommit={(quantity) => updateItem(item.id, { quantity })}
           aria-label={`Quantity of ${card.name}`}
         />
       </label>
@@ -95,7 +95,7 @@ export default function CartLine({ item, cartId, locked, flashed, updateItem, re
           <select
             value={item.condition}
             disabled={locked}
-            onChange={(e) => updateItem(cartId, item.id, { condition: e.target.value })}
+            onChange={(e) => updateItem(item.id, { condition: e.target.value })}
             aria-label={`Condition of ${card.name}`}
           >
             {CONDITIONS.map((condition) => (
@@ -114,7 +114,7 @@ export default function CartLine({ item, cartId, locked, flashed, updateItem, re
           step="0.01"
           value={item.offerPrice}
           disabled={locked}
-          onCommit={(offerPrice) => updateItem(cartId, item.id, { offerPrice })}
+          onCommit={(offerPrice) => updateItem(item.id, { offerPrice })}
           aria-label={`Offer price for ${card.name}`}
         />
       </label>
@@ -133,7 +133,7 @@ export default function CartLine({ item, cartId, locked, flashed, updateItem, re
         <button
           type="button"
           className="line-remove"
-          onClick={() => removeItem(cartId, item.id)}
+          onClick={() => removeItem(item.id)}
           aria-label={`Remove ${card.name}`}
         >
           &times;

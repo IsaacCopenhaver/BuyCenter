@@ -3,17 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import AppBar from '@/shared/ui/AppBar.jsx'
 import CardSearch from '@/features/search/CardSearch.jsx'
 import { useAuth } from '@/features/auth/AuthContext.jsx'
-import {
-  CONDITIONS,
-  cardById,
-  conditionLabel,
-  gradeLabel,
-  isGraded,
-  money,
-  priceFor,
-  printingsFor,
-  setFor,
-} from '@/shared/data/catalog.js'
+import { money } from '@/shared/data/catalog.js'
 import {
   COMPLETED,
   PAYMENT_TYPES,
@@ -23,11 +13,11 @@ import {
   distributeTotal,
   customerName,
   payoutFor,
-  lineTotal,
   staffName,
-  useData,
 } from '@/shared/data/store.jsx'
 import CartLine from './CartLine.jsx'
+import { useCart } from './useCart.js'
+import { useStaff } from './useStaff.js'
 import './BuyerPicker.css'
 import './PaymentSplit.css'
 import './CartRetotal.css'
@@ -46,17 +36,19 @@ export default function Cart() {
   const cartId = Number(id)
   const { user } = useAuth()
   const {
-    carts,
-    customers,
-    staff,
+    cart,
+    status,
+    error,
+    actionError,
+    canUndo,
     addItem,
     updateItem,
     removeItem,
     setCartTotal,
     undoPrice,
     toggleBuyer,
-    completeCart,
-  } = useData()
+  } = useCart(cartId)
+  const { staff } = useStaff()
 
   // Cash-value dollars per method, as typed. Empty rather than pre-filled
   // with the total: the total moves as cards go in, and a figure that
@@ -79,7 +71,37 @@ export default function Cart() {
     return () => clearTimeout(timer)
   }, [flash])
 
-  const cart = carts.find((c) => c.id === cartId)
+  if (status === 'loading') {
+    return (
+      <>
+        <AppBar />
+        <main className="app">
+          <p className="muted" role="status">
+            Loading cart…
+          </p>
+        </main>
+      </>
+    )
+  }
+
+  if (status === 'error') {
+    return (
+      <>
+        <AppBar />
+        <main className="app">
+          <section className="panel">
+            <div className="empty">
+              <p className="empty-title">Couldn't load cart #{id}</p>
+              <p className="muted">{error}</p>
+              <Link className="button" to="/app/carts">
+                Back to carts
+              </Link>
+            </div>
+          </section>
+        </main>
+      </>
+    )
+  }
 
   if (!cart) {
     return (
@@ -100,9 +122,8 @@ export default function Cart() {
     )
   }
 
-  const customer = customers.find((c) => c.id === cart.customerId)
+  const customer = cart.customer
   const assignable = [user, ...staff.filter((s) => s.id !== user.id)]
-  const nameOf = (userId) => staffName(assignable.find((p) => p.id === userId))
 
   // A completed cart has a BuyTransaction against it and is a historical
   // record -- editing it would silently contradict the transaction total.
@@ -145,7 +166,7 @@ export default function Cart() {
     // reachable, then write it. Same pure function either way, so the preview
     // and the write can never disagree.
     const { achieved, exact } = distributeTotal(cart.items, target)
-    setCartTotal(cart.id, target)
+    setCartTotal(target)
     setMissed(exact ? null : { achieved, target })
     setTargetTotal('')
   }
@@ -178,7 +199,7 @@ export default function Cart() {
                 <input
                   type="checkbox"
                   checked={cart.buyerIds.includes(person.id)}
-                  onChange={() => toggleBuyer(cart.id, person.id)}
+                  onChange={() => toggleBuyer(person.id)}
                   disabled={locked}
                 />
                 <span>
@@ -189,6 +210,14 @@ export default function Cart() {
             ))}
           </div>
         </section>
+
+        {/* A failed action (a rejected edit, a cart completed in another tab)
+            says so here; the cart below has already been re-read. */}
+        {actionError && (
+          <p className="error" role="alert">
+            {actionError}
+          </p>
+        )}
 
         <section className="panel">
           <div className="panel-head">
@@ -204,8 +233,8 @@ export default function Cart() {
                 <button
                   type="button"
                   className="panel-toggle"
-                  disabled={cart.priceHistory.length === 0}
-                  onClick={() => undoPrice(cart.id)}
+                  disabled={!canUndo}
+                  onClick={() => undoPrice()}
                 >
                   Undo price change
                 </button>
@@ -257,7 +286,6 @@ export default function Cart() {
                 <CartLine
                   key={item.id}
                   item={item}
-                  cartId={cart.id}
                   locked={locked}
                   flashed={flash?.cardId === item.cardId}
                   updateItem={updateItem}
@@ -278,9 +306,9 @@ export default function Cart() {
             </div>
 
             <CardSearch
+              source="api"
               onAdd={(card, options = {}) => {
-                addItem(cart.id, {
-                  cardId: card.shopifyProductId,
+                addItem(card, {
                   condition: options.condition,
                   quantity: options.quantity ?? 1,
                 })
@@ -354,10 +382,10 @@ export default function Cart() {
                 // for; an empty cart has no transaction to write. The allocation
                 // also has to actually add up -- paying out more or less than
                 // the cart is worth is a mistake, not a rounding choice.
-                disabled={
-                  cart.items.length === 0 || cart.buyerIds.length === 0 || unallocated !== 0
-                }
-                onClick={() => completeCart(cart.id, { allocation, completedById: user.id })}
+                // TEMPORARY: always disabled until checkout is wired to
+                // POST /api/carts/:id/transaction, which waits on the
+                // split-payment storage decision.
+                disabled
               >
                 Complete buy
               </button>
@@ -382,7 +410,7 @@ export default function Cart() {
                 <h2>Transaction</h2>
                 <p className="muted">
                   Completed {when(cart.transaction.completedAt)} by{' '}
-                  {nameOf(cart.transaction.completedById)}
+                  {staffName(cart.transaction.completedBy)}
                 </p>
               </div>
               <span className="cart-total">{money(cart.transaction.totalPrice)}</span>
@@ -417,7 +445,6 @@ export default function Cart() {
           </section>
         )}
 
-        <p className="hint muted">Dummy data — nothing here is saved to the server yet.</p>
       </main>
     </>
   )
