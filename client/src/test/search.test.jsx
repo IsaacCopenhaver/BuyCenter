@@ -269,32 +269,78 @@ describe('live catalog (source="api")', () => {
     shopifyProductId: '1',
     name: 'Ahri',
     marketPrice: { Normal: { market: 2.5 }, Foil: { market: 9 } },
-    CardSet: { id: 1, name: 'Origins', Game: { id: 89, name: 'Riftbound' } },
+    CardSet: { id: 24698, name: 'Vendetta', Game: { id: 89, name: 'Riftbound' } },
   }
 
-  function stubFetch(status, body) {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: status < 300, status, json: async () => body }))
+  const LOOKUPS = {
+    '/api/games': { data: [{ id: 3, name: 'Lorcana' }, { id: 89, name: 'Riftbound' }] },
+    '/api/sets': {
+      data: [
+        { id: 500, name: 'The First Chapter', gameId: 3 },
+        { id: 24698, name: 'Vendetta', gameId: 89 },
+      ],
+    },
   }
 
-  async function searchFor(text) {
+  // Lookups always succeed; the card search answers with `cards`/`status`.
+  function stubApi(cards, status = 200) {
+    const fetchMock = vi.fn(async (url) => {
+      const lookup = LOOKUPS[url]
+      const code = lookup ? 200 : status
+      return { ok: code < 300, status: code, json: async () => lookup ?? cards }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  function renderLive() {
     const user = userEvent.setup()
     render(<CardSearch source="api" />)
-    await user.type(screen.getByRole('searchbox'), text)
+    return { user, input: screen.getByRole('searchbox') }
   }
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('shows API results with the server total and hides the mock-only filters', async () => {
-    stubFetch(200, { data: [ahri], pagination: { total: 40 } })
-    await searchFor('ahri')
+  it('shows API results with the server total', async () => {
+    stubApi({ data: [ahri], pagination: { total: 40 } })
+    const { user, input } = renderLive()
+    await user.type(input, 'ahri')
     expect(await screen.findByText('40 cards — showing the first 25')).toBeInTheDocument()
     expect(rows()).toHaveLength(1)
-    expect(screen.queryByText('All games')).not.toBeInTheDocument()
+  })
+
+  it('offers the real games and narrows sets to the chosen game', async () => {
+    stubApi({ data: [], pagination: { total: 0 } })
+    const { user } = renderLive()
+    await screen.findByRole('option', { name: 'Riftbound' })
+    const [game, set] = screen.getAllByRole('combobox')
+
+    await user.selectOptions(game, '89')
+    expect(within(set).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'All sets',
+      'Vendetta',
+    ])
+  })
+
+  it('sends the chosen game and set with the search', async () => {
+    const fetchMock = stubApi({ data: [ahri], pagination: { total: 1 } })
+    const { user, input } = renderLive()
+    await screen.findByRole('option', { name: 'Riftbound' })
+    const [game, set] = screen.getAllByRole('combobox')
+
+    await user.selectOptions(game, '89')
+    await user.selectOptions(set, '24698')
+    await user.type(input, 'ahri')
+    await screen.findByText('1 card')
+    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(
+      '/api/cards?q=ahri&limit=25&gameId=89&setId=24698',
+    )
   })
 
   it('says so when the search fails', async () => {
-    stubFetch(500, { error: 'Failed to fetch cards' })
-    await searchFor('ahri')
+    stubApi({ error: 'Failed to fetch cards' }, 500)
+    const { user, input } = renderLive()
+    await user.type(input, 'ahri')
     expect(await screen.findByText('Search failed: Failed to fetch cards')).toBeInTheDocument()
   })
 })

@@ -12,6 +12,7 @@ import Banner from '@/shared/ui/Banner.jsx'
 import CardImage from '@/shared/ui/CardImage.jsx'
 import ResultRow from './ResultRow.jsx'
 import { useCardSearch } from './useCardSearch.js'
+import { useCatalogLookups } from './useCatalogLookups.js'
 import './CardSearch.css'
 
 const LIMIT = 25
@@ -38,14 +39,19 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add',
   const searchId = useId()
   const inputRef = useRef(null)
 
+  const live = source === 'api'
+
+  // Filter options: real games and sets from the API, mock lists otherwise.
+  const lookups = useCatalogLookups(live)
+  const games = live ? lookups.games : GAMES
+  const sets = live ? lookups.sets : SETS
+
   // Narrow the set list to the chosen game, so the picker can't offer a
   // combination that returns nothing by construction.
   const setsForGame = useMemo(
-    () => (gameId ? SETS.filter((s) => s.gameId === Number(gameId)) : SETS),
-    [gameId],
+    () => (gameId ? sets.filter((s) => s.gameId === Number(gameId)) : sets),
+    [gameId, sets],
   )
-
-  const live = source === 'api'
 
   // Hooks can't be called conditionally, so both sources are always set up
   // and `live` decides which one does any work.
@@ -53,7 +59,7 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add',
     () => (live ? [] : searchResults(query, { gameId, setId, type })),
     [live, query, gameId, setId, type],
   )
-  const remote = useCardSearch(query, { enabled: live, limit: LIMIT })
+  const remote = useCardSearch(query, { enabled: live, limit: LIMIT, gameId, setId })
 
   const results = live ? remote.groups : mockResults
   const total = live ? remote.total : mockResults.length
@@ -121,42 +127,41 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add',
           />
         </label>
 
-        {!live && (
-          <div className="search-filters">
-            <label>
-              <span className="muted">Game</span>
-              <select value={gameId} onChange={(e) => changeGame(e.target.value)}>
-                <option value="">All games</option>
-                {GAMES.map((game) => (
-                  <option key={game.id} value={game.id}>
-                    {game.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+        <div className="search-filters">
+          <label>
+            <span className="muted">Game</span>
+            <select value={gameId} onChange={(e) => changeGame(e.target.value)}>
+              <option value="">All games</option>
+              {games.map((game) => (
+                <option key={game.id} value={game.id}>
+                  {game.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
-            <label>
-              <span className="muted">Set</span>
-              <select value={setId} onChange={(e) => setSetId(e.target.value)}>
-                <option value="">All sets</option>
-                {setsForGame.map((set) => (
-                  <option key={set.id} value={set.id}>
-                    {set.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <label>
+            <span className="muted">Set</span>
+            <select value={setId} onChange={(e) => setSetId(e.target.value)}>
+              <option value="">All sets</option>
+              {setsForGame.map((set) => (
+                <option key={set.id} value={set.id}>
+                  {set.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
-            <label>
-              <span className="muted">Type</span>
-              <select value={type} onChange={(e) => setType(e.target.value)}>
-                <option value="">Raw and graded</option>
-                <option value="raw">Raw only</option>
-                <option value="graded">Graded only</option>
-              </select>
-            </label>
-          </div>
-        )}
+          {/* Type isn't sent to the API yet: pending graded card support (roadmap 5.5/5.7). */}
+          <label>
+            <span className="muted">Type</span>
+            <select value={type} onChange={(e) => setType(e.target.value)}>
+              <option value="">Raw and graded</option>
+              <option value="raw">Raw only</option>
+              <option value="graded">Graded only</option>
+            </select>
+          </label>
+        </div>
       </div>
 
       {/* Both messages share one live region. A screen reader hears the result

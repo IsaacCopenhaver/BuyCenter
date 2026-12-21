@@ -7,7 +7,7 @@ const IDLE = { groups: [], total: 0, loading: false, error: null }
 
 // Debounced GET /api/cards, returning groups shaped like searchResults()
 // so CardSearch can render either source.
-export function useCardSearch(query, { enabled = true, limit = 25 } = {}) {
+export function useCardSearch(query, { enabled = true, limit = 25, gameId = '', setId = '' } = {}) {
   const [state, setState] = useState(IDLE)
   const q = query.trim()
 
@@ -24,7 +24,7 @@ export function useCardSearch(query, { enabled = true, limit = 25 } = {}) {
 
     const timer = setTimeout(async () => {
       try {
-        const { data, pagination } = await api('/cards', { query: { q, limit } })
+        const { data, pagination } = await api('/cards', { query: { q, limit, gameId, setId } })
         if (!ignore) {
           setState({ groups: data.map(groupFromApiCard), total: pagination.total, loading: false, error: null })
         }
@@ -37,7 +37,7 @@ export function useCardSearch(query, { enabled = true, limit = 25 } = {}) {
       ignore = true
       clearTimeout(timer)
     }
-  }, [q, enabled, limit])
+  }, [q, enabled, limit, gameId, setId])
 
   return state
 }

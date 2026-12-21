@@ -35,6 +35,13 @@ describe('useCardSearch', () => {
     expect(result.current.groups[0].matched.name).toBe('Ahri')
   })
 
+  it('sends the game and set filters with the search', async () => {
+    fetchMock.mockResolvedValue(respond(200, { data: [], pagination: { total: 0 } }))
+    renderHook(() => useCardSearch('ahri', { gameId: '89', setId: '24698' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/cards?q=ahri&limit=25&gameId=89&setId=24698')
+  })
+
   it('reports the server error message', async () => {
     fetchMock.mockResolvedValue(respond(500, { error: 'Failed to fetch cards' }))
     const { result } = renderHook(() => useCardSearch('ahri'))
