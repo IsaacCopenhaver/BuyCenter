@@ -19,7 +19,7 @@ export default function Search() {
             </div>
           </div>
 
-          <CardSearch autoFocus source="api" />
+          <CardSearch autoFocus />
         </section>
       </main>
     </>

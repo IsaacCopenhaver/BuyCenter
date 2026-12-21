@@ -306,7 +306,6 @@ export default function Cart() {
             </div>
 
             <CardSearch
-              source="api"
               onAdd={(card, options = {}) => {
                 addItem(card, {
                   condition: options.condition,

@@ -1,12 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import {
-  GAMES,
-  SETS,
-  conditionLabel,
-  defaultCondition,
-  money,
-  searchResults,
-} from '@/shared/data/catalog.js'
+import { conditionLabel, defaultCondition, money } from '@/shared/data/catalog.js'
 import { startingOffer } from '@/shared/data/offers.js'
 import Banner from '@/shared/ui/Banner.jsx'
 import CardImage from '@/shared/ui/CardImage.jsx'
@@ -25,11 +18,9 @@ const FEEDBACK_MS = 2600
  * difference between the two uses, so the cart and the search page can never
  * drift apart on how a card is found or displayed.
  *
- * `source="api"` searches GET /api/cards through useCardSearch. The default
- * still searches the dummy catalog, which the cart page uses until it moves
- * to the API as well.
+ * Searches GET /api/cards through useCardSearch.
  */
-export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add', source = 'mock' }) {
+export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' }) {
   const [query, setQuery] = useState('')
   const [gameId, setGameId] = useState('')
   const [setId, setSetId] = useState('')
@@ -39,12 +30,8 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add',
   const searchId = useId()
   const inputRef = useRef(null)
 
-  const live = source === 'api'
-
-  // Filter options: real games and sets from the API, mock lists otherwise.
-  const lookups = useCatalogLookups(live)
-  const games = live ? lookups.games : GAMES
-  const sets = live ? lookups.sets : SETS
+  // Filter options: the real games and sets, loaded once.
+  const { games, sets } = useCatalogLookups()
 
   // Narrow the set list to the chosen game, so the picker can't offer a
   // combination that returns nothing by construction.
@@ -53,16 +40,11 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add',
     [gameId, sets],
   )
 
-  // Hooks can't be called conditionally, so both sources are always set up
-  // and `live` decides which one does any work.
-  const mockResults = useMemo(
-    () => (live ? [] : searchResults(query, { gameId, setId, type })),
-    [live, query, gameId, setId, type],
-  )
-  const remote = useCardSearch(query, { enabled: live, limit: LIMIT, gameId, setId })
-
-  const results = live ? remote.groups : mockResults
-  const total = live ? remote.total : mockResults.length
+  const { groups: results, total, loading, error } = useCardSearch(query, {
+    limit: LIMIT,
+    gameId,
+    setId,
+  })
 
   // The confirmation clears itself; without the timer it would sit there
   // claiming the last card was "just added" minutes later.
@@ -77,8 +59,8 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add',
 
   function countText() {
     if (!searching) return 'Type to search the catalog.'
-    if (live && remote.error) return `Search failed: ${remote.error}`
-    if (live && remote.loading) return 'Searching…'
+    if (error) return `Search failed: ${error}`
+    if (loading) return 'Searching…'
     if (total === 0) return 'No cards match.'
     const more = total > LIMIT ? ` — showing the first ${LIMIT}` : ''
     return `${total} card${total === 1 ? '' : 's'}${more}`
@@ -121,7 +103,7 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add',
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={live ? 'Card name' : 'Name, number, set, printing, or cert number'}
+            placeholder="Card name"
             autoFocus={autoFocus}
             autoComplete="off"
           />

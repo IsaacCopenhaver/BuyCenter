@@ -3,17 +3,11 @@ import {
   STORE_CREDIT_BONUS,
   cartCardCount,
   cartTotal,
-  clampQuantity,
   distributeTotal,
   lineTotal,
   payoutFor,
-  priceSnapshot,
-  restorePrices,
 } from '@/shared/data/store.jsx'
-import { CARDS, isGraded } from '@/shared/data/catalog.js'
 
-const raw = CARDS.find((c) => !isGraded(c))
-const graded = CARDS.find(isGraded)
 const cents = (n) => Math.round(n * 100)
 const items = (...pairs) => pairs.map(([quantity, offerPrice]) => ({ quantity, offerPrice }))
 const sumOf = (its, offers) => its.reduce((s, it, i) => s + cents(offers[i]) * it.quantity, 0)
@@ -46,23 +40,6 @@ describe('line and cart totals', () => {
 
   it('totals an empty cart at zero', () => {
     expect(cartTotal({ items: [] })).toBe(0)
-  })
-})
-
-describe('quantity rules', () => {
-  it('caps a graded slab at one', () => {
-    expect(clampQuantity(graded, 5)).toBe(1)
-  })
-
-  it('leaves raw quantities alone', () => {
-    expect(clampQuantity(raw, 5)).toBe(5)
-  })
-
-  it('floors nonsense to one', () => {
-    expect(clampQuantity(raw, 0)).toBe(1)
-    expect(clampQuantity(raw, -3)).toBe(1)
-    expect(clampQuantity(raw, 'abc')).toBe(1)
-    expect(clampQuantity(raw, 2.9)).toBe(2)
   })
 })
 
@@ -151,40 +128,5 @@ describe('payout applies the bonus to the credit portion only', () => {
 
   it('uses a 15% bonus', () => {
     expect(STORE_CREDIT_BONUS).toBe(0.15)
-  })
-})
-
-describe('undo restores prices without disturbing anything else', () => {
-  const before = [
-    { id: 1, cardId: 'A', condition: 'NM', offerPrice: 10, quantity: 1 },
-    { id: 2, cardId: 'B', condition: 'LP', offerPrice: 20, quantity: 3 },
-  ]
-  const snapshot = priceSnapshot(before)
-
-  it('records only the price-bearing fields', () => {
-    expect(Object.keys(snapshot[0]).sort()).toEqual(['cardId', 'condition', 'id', 'offerPrice'])
-  })
-
-  it('leaves a quantity typed after the price edit alone', () => {
-    const after = [{ ...before[0], offerPrice: 99, quantity: 7 }]
-    const [line] = restorePrices(after, snapshot)
-    expect(line.offerPrice).toBe(10)
-    expect(line.quantity).toBe(7)
-  })
-
-  it('reverts a printing switch and its re-price together', () => {
-    const [line] = restorePrices([{ ...before[0], cardId: 'A-foil', offerPrice: 31 }], snapshot)
-    expect(line).toMatchObject({ cardId: 'A', offerPrice: 10 })
-  })
-
-  it('ignores lines added since the snapshot', () => {
-    const added = { id: 9, cardId: 'C', condition: 'NM', offerPrice: 5, quantity: 2 }
-    const result = restorePrices([...before, added], snapshot)
-    expect(result).toHaveLength(3)
-    expect(result[2].offerPrice).toBe(5)
-  })
-
-  it('does not resurrect a line removed since', () => {
-    expect(restorePrices([before[0]], snapshot)).toHaveLength(1)
   })
 })

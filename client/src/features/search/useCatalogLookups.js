@@ -5,7 +5,7 @@ const EMPTY = { games: [], sets: [] }
 
 // Game and set options for the search filters, loaded once. If this fails
 // the filters only offer "All", and search itself still works.
-export function useCatalogLookups(enabled) {
+export function useCatalogLookups(enabled = true) {
   const [lookups, setLookups] = useState(EMPTY)
 
   useEffect(() => {

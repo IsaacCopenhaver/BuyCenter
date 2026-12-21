@@ -384,6 +384,24 @@ describe('undo', () => {
   })
 })
 
+describe('undo after the cart has moved on', () => {
+  it('does not bring back a line that was removed since', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+    await user.type(screen.getByLabelText(/new total for the whole cart/i), '472')
+    await user.click(screen.getByRole('button', { name: /spread across/i }))
+    await waitFor(() => expect(totalText()).toBe('$472.00'))
+
+    await user.click(screen.getByRole('button', { name: /remove charizard/i }))
+    await waitFor(() => expect(lines()).toHaveLength(1))
+    await user.click(screen.getByRole('button', { name: /undo price change/i }))
+
+    // Pikachu goes back to $9; the Charizard line stays gone.
+    await waitFor(() => expect(totalText()).toBe('$36.00'))
+    expect(lines()).toHaveLength(1)
+  })
+})
+
 describe('completing a buy', () => {
   it('flags an allocation that overshoots the cart', async () => {
     const api = installCartApi()
