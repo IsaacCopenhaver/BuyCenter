@@ -4,6 +4,7 @@ import {
   cartCardCount,
   cartTotal,
   distributeTotal,
+  isMoneyAmount,
   lineTotal,
   payoutFor,
 } from '@/shared/data/store.jsx'
@@ -101,25 +102,49 @@ describe('distributeTotal weights by line value', () => {
 
 describe('payout applies the bonus to the credit portion only', () => {
   it('grosses up $60 of credit to $69', () => {
-    const p = payoutFor({ cash: 0, check: 40, store_credit: 60 })
+    const p = payoutFor({ bank_transfer: 40, store_credit: 60 })
     expect(p.allocated).toBe(100)
     expect(p.creditValue).toBe(69)
     expect(p.bonus).toBe(9)
     expect(p.handedOver).toBe(109)
   })
 
-  it('pays cash at face value', () => {
-    const p = payoutFor({ cash: 100, check: 0, store_credit: 0 })
+  it('pays a bank transfer at face value', () => {
+    const p = payoutFor({ bank_transfer: 100, store_credit: 0 })
     expect(p.handedOver).toBe(100)
     expect(p.bonus).toBe(0)
   })
 
   it('pays $115 on a $100 buy taken entirely as credit', () => {
-    expect(payoutFor({ cash: 0, check: 0, store_credit: 100 }).handedOver).toBe(115)
+    expect(payoutFor({ bank_transfer: 0, store_credit: 100 }).handedOver).toBe(115)
   })
 
-  it('rounds the uplift to whole cents', () => {
-    expect(cents(payoutFor({ store_credit: 33.33 }).creditValue)).toBe(Math.round(3333 * 1.15))
+  it('rounds the bonus to the cent', () => {
+    expect(payoutFor({ store_credit: 33.33 }).bonus).toBe(5) // 499.95 cents -> 500
+    expect(payoutFor({ store_credit: 0.03 }).bonus).toBe(0) // 0.45 cents
+    expect(payoutFor({ store_credit: 19.99 }).bonus).toBe(3) // 299.85 cents -> 300
+  })
+
+  // Characterization, not a rule: the bonus is the credit times 1.15 in
+  // floating point, rounded to the cent -- unchanged from the original code.
+  // A bonus that lands on exactly half a cent rounds up or down depending on
+  // float noise (both of these are half a cent). Whether to round those
+  // consistently is Isaac's call (README, "Known gaps"); if it changes, these
+  // two expectations are the ones to update.
+  it('keeps the original rounding where the bonus is exactly half a cent', () => {
+    expect(payoutFor({ store_credit: 42.5 }).bonus).toBe(6.37) // 6.375, rounds down
+    expect(payoutFor({ store_credit: 0.1 }).bonus).toBe(0.02) // 0.015, rounds up
+  })
+
+  it('is exact in cents where float dollars are not', () => {
+    // 0.29 * 1.15 and 1.005 * 100 are the classic float traps.
+    expect(payoutFor({ bank_transfer: 0.29, store_credit: 0.7 }).allocated).toBe(0.99)
+    expect(payoutFor({ store_credit: 19.99 }).handedOver).toBe(22.99)
+  })
+
+  it('treats a blank or half-typed amount as zero', () => {
+    expect(payoutFor({ bank_transfer: '', store_credit: '' }).handedOver).toBe(0)
+    expect(payoutFor({ bank_transfer: '12.', store_credit: '' }).allocated).toBe(12)
   })
 
   it('pays nothing for an empty allocation', () => {
@@ -128,5 +153,17 @@ describe('payout applies the bonus to the credit portion only', () => {
 
   it('uses a 15% bonus', () => {
     expect(STORE_CREDIT_BONUS).toBe(0.15)
+  })
+})
+
+describe('isMoneyAmount', () => {
+  it('accepts blank and amounts of at most 2 decimals', () => {
+    for (const ok of ['', '0', '12', '12.5', '12.50', '0.01', '1e2'])
+      expect(isMoneyAmount(ok)).toBe(true)
+  })
+
+  it('rejects negatives, 3+ decimals and non-numbers', () => {
+    for (const bad of ['-1', '12.505', '0.001', 'abc', 'Infinity'])
+      expect(isMoneyAmount(bad)).toBe(false)
   })
 })

@@ -12,6 +12,7 @@ import {
   cartTotal,
   distributeTotal,
   customerName,
+  isMoneyAmount,
   payoutFor,
   staffName,
 } from '@/shared/data/store.jsx'
@@ -41,20 +42,22 @@ export default function Cart() {
     error,
     actionError,
     canUndo,
+    completing,
     addItem,
     updateItem,
     removeItem,
     setCartTotal,
     undoPrice,
     toggleBuyer,
+    checkout,
   } = useCart(cartId)
   const { staff } = useStaff()
 
   // Cash-value dollars per method, as typed. Empty rather than pre-filled
   // with the total: the total moves as cards go in, and a figure that
   // silently goes stale is worse than one you have to ask for.
-  const [allocation, setAllocation] = useState({ cash: '', check: '', store_credit: '' })
-  const [lastTouched, setLastTouched] = useState('cash')
+  const [allocation, setAllocation] = useState({ bank_transfer: '', store_credit: '' })
+  const [lastTouched, setLastTouched] = useState('bank_transfer')
   // Carries a timestamp as well as the id, so adding the same card twice
   // retriggers the highlight instead of looking like nothing happened.
   const [flash, setFlashState] = useState(null)
@@ -137,6 +140,35 @@ export default function Cart() {
   // Compared in cents: the cart total is a sum of floats and will not reach
   // zero against the allocation otherwise.
   const unallocated = (Math.round(total * 100) - Math.round(payout.allocated * 100)) / 100
+  const amountsValid = PAYMENT_TYPES.every((type) => isMoneyAmount(allocation[type.value]))
+
+  // Why Complete buy is off, if it is: says so before the click instead of
+  // after a failed request.
+  const blocker =
+    cart.items.length === 0
+      ? 'Add at least one card first.'
+      : cart.buyerIds.length === 0
+        ? 'Assign at least one buyer first.'
+        : cart.customerId == null
+          ? 'This cart needs a customer first.'
+          : !amountsValid
+            ? 'Amounts can have at most 2 decimals.'
+            : unallocated > 0
+              ? `${money(unallocated)} still to allocate.`
+              : unallocated < 0
+                ? `${money(-unallocated)} over the cart total.`
+                : null
+
+  function completeBuy() {
+    // The page's own figures: the negotiated total, the split, and the payout
+    // with the store-credit bonus. The server stores them as sent.
+    checkout({
+      totalPrice: total,
+      bankTransferAmount: payout.bank,
+      storeCreditAmount: payout.credit,
+      payoutAmount: payout.handedOver,
+    })
+  }
 
   function changeAllocation(method, value) {
     setAllocation((prev) => ({ ...prev, [method]: value }))
@@ -377,30 +409,18 @@ export default function Cart() {
               <button
                 type="button"
                 className="button-primary"
-                // BuyTransaction requires a total and at least something to pay
-                // for; an empty cart has no transaction to write. The allocation
-                // also has to actually add up -- paying out more or less than
-                // the cart is worth is a mistake, not a rounding choice.
-                // TEMPORARY: always disabled until checkout is wired to
-                // POST /api/carts/:id/transaction, which waits on the
-                // split-payment storage decision.
-                disabled
+                // BuyTransaction requires a customer and at least something to
+                // pay for. The allocation also has to actually add up -- paying
+                // out more or less than the cart is worth is a mistake, not a
+                // rounding choice. (`blocker` says which one is missing.)
+                disabled={blocker !== null || completing}
+                onClick={completeBuy}
               >
-                Complete buy
+                {completing ? 'Completing…' : 'Complete buy'}
               </button>
             </div>
 
-            {(cart.items.length === 0 || cart.buyerIds.length === 0 || unallocated !== 0) && (
-              <p className="muted fieldset-hint">
-                {cart.items.length === 0
-                  ? 'Add at least one card first.'
-                  : cart.buyerIds.length === 0
-                    ? 'Assign at least one buyer first.'
-                    : unallocated > 0
-                      ? `${money(unallocated)} still to allocate.`
-                      : `${money(-unallocated)} over the cart total.`}
-              </p>
-            )}
+            {blocker !== null && <p className="muted fieldset-hint">{blocker}</p>}
           </section>
         ) : (
           <section className="panel">
@@ -415,30 +435,28 @@ export default function Cart() {
               <span className="cart-total">{money(cart.transaction.totalPrice)}</span>
             </div>
 
-            {/* Derived from the stored allocation rather than read back from a
-                stored payout, so a change to the bonus rate can never leave an
-                old transaction showing arithmetic that no longer adds up. */}
+            {/* Read straight off the stored transaction, never recomputed, so a
+                change to the bonus rate can't make an old buy show different
+                numbers than it actually paid. */}
             <dl className="payout">
-              {PAYMENT_TYPES.filter(
-                (type) => Number(cart.transaction.allocation?.[type.value]) > 0,
-              ).map((type) => {
-                const amount = Number(cart.transaction.allocation[type.value])
-                const paid = payoutFor(cart.transaction.allocation)
-                return (
-                  <div key={type.value}>
-                    <dt className="muted">{type.label}</dt>
-                    <dd>
-                      {money(amount)}
-                      {type.value === 'store_credit' && paid.bonus > 0 && (
-                        <span className="muted"> → {money(paid.creditValue)} credit</span>
-                      )}
-                    </dd>
-                  </div>
-                )
-              })}
+              {PAYMENT_TYPES.filter((type) => cart.transaction[type.field] > 0).map((type) => (
+                <div key={type.value}>
+                  <dt className="muted">{type.label}</dt>
+                  <dd>
+                    {money(cart.transaction[type.field])}
+                    {type.value === 'store_credit' && cart.transaction.bonus > 0 && (
+                      <span className="muted">
+                        {' '}
+                        → {money(cart.transaction.storeCreditAmount + cart.transaction.bonus)}{' '}
+                        credit
+                      </span>
+                    )}
+                  </dd>
+                </div>
+              ))}
               <div>
                 <dt className="muted">Customer received</dt>
-                <dd>{money(payoutFor(cart.transaction.allocation ?? {}).handedOver)}</dd>
+                <dd>{money(cart.transaction.payoutAmount)}</dd>
               </div>
             </dl>
           </section>

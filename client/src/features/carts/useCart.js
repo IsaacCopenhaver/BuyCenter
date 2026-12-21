@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/shared/data/api.js'
 import { cartFromApi } from '@/shared/data/cartAdapter.js'
+import { checkoutCart } from '@/shared/data/cartsApi.js'
 import { startingOffer, suggestedOffer } from '@/shared/data/offers.js'
 import { distributeTotal } from '@/shared/data/store.jsx'
 
@@ -62,6 +63,9 @@ export function useCart(cartId) {
   const [state, setState] = useState({ cart: null, status: 'loading', error: null })
   const [actionError, setActionError] = useState('')
   const [undoDepth, setUndoDepth] = useState(0)
+  // True from the moment Complete buy is pressed until the server has
+  // answered and the cart has been re-read, so it can't be pressed twice.
+  const [completing, setCompleting] = useState(false)
   // Typed values not yet confirmed by a refetch, by `${itemId}:${field}`.
   const [typed, setTyped] = useState({})
 
@@ -73,6 +77,9 @@ export function useCart(cartId) {
   const pending = useRef(new Map())
   // Actions queued or running, so leaving the page can tell unsaved from saved.
   const inflight = useRef(0)
+  // The same flag as `completing`, readable synchronously: a double click
+  // lands before React has re-rendered the disabled button.
+  const completingRef = useRef(false)
 
   // Sends every waiting edit now, so nothing typed is lost to a navigation or
   // to the next action reading the cart before the edit reached the server.
@@ -294,6 +301,34 @@ export function useCart(cartId) {
     [flushPending, sendUpdate],
   )
 
+  // Completes the buy with the figures the page is showing (total, split and
+  // payout). Anything typed and still waiting is sent first and allowed to
+  // finish, so the saved lines are the ones those figures were worked out from.
+  const checkout = useCallback(
+    ({ totalPrice, bankTransferAmount, storeCreditAmount, payoutAmount }) => {
+      if (completingRef.current) return Promise.resolve()
+      completingRef.current = true
+      setCompleting(true)
+      flushPending()
+
+      return run(async () => {
+        await checkoutCart(cartId, {
+          totalPrice,
+          bankTransferAmount,
+          storeCreditAmount,
+          payoutAmount,
+        })
+        // A completed cart can't be edited, so there is nothing left to undo.
+        history.current = []
+        setUndoDepth(0)
+      }).finally(() => {
+        completingRef.current = false
+        if (alive.current) setCompleting(false)
+      })
+    },
+    [cartId, flushPending, run],
+  )
+
   const displayed = useMemo(() => withTyped(state.cart, typed), [state.cart, typed])
 
   const removeItem = useCallback(
@@ -374,12 +409,14 @@ export function useCart(cartId) {
     error: state.error,
     actionError,
     canUndo: undoDepth > 0,
+    completing,
     addItem,
     updateItem,
     removeItem,
     toggleBuyer,
     setCartTotal,
     undoPrice,
+    checkout,
     flushPending,
   }
 }

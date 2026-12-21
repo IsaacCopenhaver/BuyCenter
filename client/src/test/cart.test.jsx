@@ -402,24 +402,232 @@ describe('undo after the cart has moved on', () => {
   })
 })
 
+const completeButton = () => screen.getByRole('button', { name: /complete buy|completing/i })
+const checkouts = (api) => api.writes().filter((w) => w.path.endsWith('/transaction'))
+
+async function allocate(user, { bank, credit }) {
+  if (bank !== undefined) await user.type(screen.getByLabelText(/amount paid by bank transfer/i), String(bank))
+  if (credit !== undefined) await user.type(screen.getByLabelText(/amount paid by store credit/i), String(credit))
+}
+
 describe('completing a buy', () => {
+  it('offers only bank transfer and store credit', async () => {
+    const api = installCartApi()
+    await openCart(api)
+    expect(screen.getByLabelText(/amount paid by bank transfer/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/amount paid by store credit/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/amount paid by (cash|check)/i)).not.toBeInTheDocument()
+  })
+
   it('flags an allocation that overshoots the cart', async () => {
     const api = installCartApi()
     const { user } = await openCart(api)
-    await user.type(screen.getByLabelText(/amount paid by cash/i), '300')
+    await allocate(user, { bank: 300 })
     expect(await screen.findByText(/over the cart total/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /complete buy/i })).toBeDisabled()
+    expect(completeButton()).toBeDisabled()
   })
 
-  it('grosses up only the store credit portion', async () => {
+  it('stays off until the amounts add up, and says how much is left', async () => {
     const api = installCartApi()
     const { user } = await openCart(api)
-    await user.type(screen.getByLabelText(/amount paid by check/i), '136')
-    await user.type(screen.getByLabelText(/amount paid by store credit/i), '100')
+    expect(completeButton()).toBeDisabled()
+    await allocate(user, { bank: 100 })
+    expect(screen.getByText(/\$136\.00 still to allocate/i)).toBeInTheDocument()
+    expect(completeButton()).toBeDisabled()
+  })
+
+  it('previews the bonus on the store credit portion only', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+    await allocate(user, { bank: 136, credit: 100 })
 
     // $100 of credit becomes $115, so the customer receives 136 + 115 = $251.
     expect(await screen.findByText(/\$115\.00/)).toBeInTheDocument()
     expect(screen.getByText('$251.00')).toBeInTheDocument()
+  })
+
+  it('rounds the preview to the cent', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+    await allocate(user, { bank: 235.9, credit: 0.1 })
+
+    // 15% of $0.10 is 1.5 cents, which rounds up to 2.
+    expect(await screen.findByText('$236.02')).toBeInTheDocument()
+  })
+
+  it('refuses amounts with more than two decimals', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+    await allocate(user, { bank: '236.001' })
+    expect(await screen.findByText(/at most 2 decimals/i)).toBeInTheDocument()
+    expect(completeButton()).toBeDisabled()
+  })
+
+  it('completes a split payment, sending the figures the page worked out', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+    await allocate(user, { bank: 136, credit: 100 })
+    await user.click(completeButton())
+
+    expect(await screen.findByRole('heading', { name: /transaction/i })).toBeInTheDocument()
+    // The page works out the total, the split and the payout (with the bonus
+    // on the $100 of credit only); the server stores them as sent.
+    expect(checkouts(api)[0].body).toEqual({
+      totalPrice: 236,
+      bankTransferAmount: 136,
+      storeCreditAmount: 100,
+      payoutAmount: 251,
+    })
+    expect(api.cart(1).status).toBe('completed')
+    expect(api.cart(1).transaction).toMatchObject({
+      totalPrice: '236.00',
+      bankTransferAmount: '136.00',
+      storeCreditAmount: '100.00',
+      payoutAmount: '251.00',
+    })
+    expect(screen.getByText('Bank transfer')).toBeInTheDocument()
+    expect(screen.getByText('Customer received').nextSibling).toHaveTextContent('$251.00')
+    expect(screen.queryByRole('button', { name: /complete buy/i })).not.toBeInTheDocument()
+  })
+
+  it('completes a bank-only payment with no bonus', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+    await allocate(user, { bank: 236 })
+    await user.click(completeButton())
+
+    await screen.findByRole('heading', { name: /transaction/i })
+    expect(checkouts(api)[0].body).toEqual({
+      totalPrice: 236,
+      bankTransferAmount: 236,
+      storeCreditAmount: 0,
+      payoutAmount: 236,
+    })
+    expect(api.cart(1).transaction.payoutAmount).toBe('236.00')
+    expect(screen.queryByText('Store credit')).not.toBeInTheDocument()
+  })
+
+  it('completes a store-credit-only payment with the bonus on all of it', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+    await allocate(user, { credit: 236 })
+    await user.click(completeButton())
+
+    await screen.findByRole('heading', { name: /transaction/i })
+    expect(checkouts(api)[0].body).toEqual({
+      totalPrice: 236,
+      bankTransferAmount: 0,
+      storeCreditAmount: 236,
+      payoutAmount: 271.4,
+    })
+    // 15% of $236 is $35.40.
+    expect(api.cart(1).transaction.payoutAmount).toBe('271.40')
+    expect(screen.queryByText('Bank transfer')).not.toBeInTheDocument()
+    expect(screen.getByText('Customer received').nextSibling).toHaveTextContent('$271.40')
+  })
+
+  it('sends a typed edit first, then checks out against the cart the person sees', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+    await allocate(user, { bank: 186 })
+
+    // Typed, not yet sent: the total on screen is already $186.
+    const offer = screen.getByLabelText(/offer price for charizard/i)
+    await user.clear(offer)
+    await user.type(offer, '150')
+    expect(api.writes()).toHaveLength(0)
+    await user.click(completeButton())
+
+    await screen.findByRole('heading', { name: /transaction/i })
+    expect(api.writes().map((w) => w.path)).toEqual(['/api/carts/1/items/1', '/api/carts/1/transaction'])
+    expect(api.cart(1).transaction.totalPrice).toBe('186.00')
+  })
+
+  it('sends one checkout even if the button is pressed twice', async () => {
+    const api = installCartApi({ writeDelayMs: 100 })
+    const { user } = await openCart(api)
+    await allocate(user, { bank: 236 })
+    await user.dblClick(completeButton())
+
+    await screen.findByRole('heading', { name: /transaction/i })
+    expect(checkouts(api)).toHaveLength(1)
+  })
+
+  // The page is the authority for the figures (buyers negotiate, and the
+  // total they agree to is final), so the server does not total the saved
+  // lines or compare them with what it is sent. This pins that down: the
+  // record is the page's figures, not a figure the server recomputed.
+  it('records the negotiated figures as the page sent them, not a recomputed total', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+    await allocate(user, { bank: 236 })
+
+    // Another screen has since cut the Charizard to $100: the saved lines now
+    // add up to $136, but this page's agreed total is still $236.
+    api.cart(1).items[0].offerPrice = '100.00'
+    await user.click(completeButton())
+
+    expect(await screen.findByRole('heading', { name: /transaction/i })).toBeInTheDocument()
+    expect(api.cart(1).transaction).toMatchObject({
+      totalPrice: '236.00',
+      bankTransferAmount: '236.00',
+      payoutAmount: '236.00',
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('sends a negotiated total typed over the whole cart', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+
+    const retotal = screen.getByLabelText(/new total for the whole cart/i)
+    await user.type(retotal, '200')
+    await user.click(screen.getByRole('button', { name: /spread across/i }))
+    await waitFor(() => expect(totalText()).toBe('$200.00'))
+
+    await allocate(user, { bank: 100, credit: 100 })
+    await user.click(completeButton())
+
+    await screen.findByRole('heading', { name: /transaction/i })
+    expect(checkouts(api)[0].body).toEqual({
+      totalPrice: 200,
+      bankTransferAmount: 100,
+      storeCreditAmount: 100,
+      payoutAmount: 215,
+    })
+  })
+
+  it('a second checkout from another screen is refused and the page shows the record', async () => {
+    const api = installCartApi()
+    const { user } = await openCart(api)
+    await allocate(user, { bank: 236 })
+
+    // Another counter completes the same cart first.
+    await fetch('/api/carts/1/transaction', {
+      method: 'POST',
+      body: JSON.stringify({
+        totalPrice: 236,
+        bankTransferAmount: 0,
+        storeCreditAmount: 236,
+        payoutAmount: 271.4,
+      }),
+    })
+    await user.click(completeButton())
+
+    expect(await screen.findByRole('heading', { name: /transaction/i })).toBeInTheDocument()
+    expect(api.db.carts.filter((c) => c.transaction).length).toBe(2) // cart 3 + cart 1
+    expect(api.cart(1).transaction.storeCreditAmount).toBe('236.00')
+    expect(api.writes().filter((w) => w.path === '/api/carts/1/transaction')).toHaveLength(2)
+  })
+
+  it('shows the server message when checkout fails, and stays open', async () => {
+    const api = installCartApi({ failWith: (method, path) => method === 'POST' && path.endsWith('/transaction') })
+    const { user } = await openCart(api)
+    await allocate(user, { bank: 236 })
+    await user.click(completeButton())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/something broke/i)
+    expect(completeButton()).toBeEnabled()
   })
 })
 
@@ -434,6 +642,31 @@ describe('a completed cart', () => {
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /complete buy/i })).not.toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /priya shah/i })).toBeDisabled()
+  })
+
+  it('shows both methods of a split payment from the stored amounts', async () => {
+    const api = installCartApi()
+    Object.assign(api.cart(3).transaction, {
+      totalPrice: '18.00',
+      bankTransferAmount: '8.00',
+      storeCreditAmount: '10.00',
+      payoutAmount: '19.50',
+    })
+    await openCart(api, 3, /marcus reyes/i)
+
+    expect(screen.getByText('Bank transfer').nextSibling).toHaveTextContent('$8.00')
+    expect(screen.getByText('Store credit').nextSibling).toHaveTextContent('$10.00 → $11.50 credit')
+    expect(screen.getByText('Customer received').nextSibling).toHaveTextContent('$19.50')
+  })
+
+  it('shows the payout that was stored, even if the bonus rate would give a different one', async () => {
+    const api = installCartApi()
+    // Stored at a 10% bonus ($18.00 -> $19.80), not today's 15% ($20.70).
+    api.cart(3).transaction.payoutAmount = '19.80'
+    await openCart(api, 3, /marcus reyes/i)
+
+    expect(screen.getByText('Customer received').nextSibling).toHaveTextContent('$19.80')
+    expect(screen.queryByText('$20.70')).not.toBeInTheDocument()
   })
 })
 

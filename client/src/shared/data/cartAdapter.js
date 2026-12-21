@@ -23,23 +23,27 @@ export function cartItemFromApi(item) {
   }
 }
 
-// The schema holds one paymentType per transaction, so `allocation` is that
-// one method carrying the whole total. A split payment will need its own
-// storage; until then this is the only thing a stored transaction can say.
+// A stored transaction says how the buy was paid (a bank transfer amount and a
+// store credit amount, either of which may be 0) and what was handed over.
+// `payoutAmount` is stored, not recomputed here, so changing the bonus rate
+// later cannot rewrite what an old buy paid out.
 export function transactionFromApi(transaction) {
   if (!transaction) return null
 
   const totalPrice = Number(transaction.totalPrice)
+  const payoutAmount = Number(transaction.payoutAmount)
 
   return {
     id: transaction.id,
     totalPrice,
-    payoutAmount: Number(transaction.payoutAmount),
-    paymentType: transaction.paymentType,
+    bankTransferAmount: Number(transaction.bankTransferAmount),
+    storeCreditAmount: Number(transaction.storeCreditAmount),
+    payoutAmount,
+    // The store-credit bonus, in cents so the subtraction stays exact.
+    bonus: (Math.round(payoutAmount * 100) - Math.round(totalPrice * 100)) / 100,
     completedAt: transaction.completedAt,
     completedById: transaction.completedById,
     completedBy: transaction.completedBy ?? null,
-    allocation: { [transaction.paymentType]: totalPrice },
   }
 }
 

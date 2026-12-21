@@ -14,6 +14,20 @@ export async function createCustomer(draft) {
   return customer
 }
 
+// Completes the cart. The figures are the page's: the negotiated total, how it
+// is split between bank transfer and store credit, and the payout including the
+// store-credit bonus. The server validates them and stores them as sent.
+export async function checkoutCart(
+  cartId,
+  { totalPrice, bankTransferAmount, storeCreditAmount, payoutAmount },
+) {
+  const { transaction } = await api(`/carts/${cartId}/transaction`, {
+    method: 'POST',
+    body: { totalPrice, bankTransferAmount, storeCreditAmount, payoutAmount },
+  })
+  return transaction
+}
+
 // Only an in-progress cart can be deleted; the server answers 409 otherwise.
 export async function deleteCart(cartId) {
   await api(`/carts/${cartId}`, { method: 'DELETE' })

@@ -19,12 +19,12 @@ const DataContext = createContext(null)
 export const IN_PROGRESS = 'in_progress'
 export const COMPLETED = 'completed'
 
-// server/models/BuyTransaction.js -- paymentType is an ENUM, so this list is
-// the real constraint and the picker must not offer anything else.
+// The two ways a buy can be paid, and the only two there will be (confirmed
+// with Isaac). A buy can use both at once. `value` keys the allocation
+// object on this side; `field` is the matching column on a transaction.
 export const PAYMENT_TYPES = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'check', label: 'Check' },
-  { value: 'store_credit', label: 'Store credit' },
+  { value: 'bank_transfer', label: 'Bank transfer', field: 'bankTransferAmount' },
+  { value: 'store_credit', label: 'Store credit', field: 'storeCreditAmount' },
 ]
 
 const SEED_CUSTOMERS = [
@@ -122,12 +122,10 @@ const SEED_CARTS = [
     createdAt: '2026-10-18T11:30:00Z',
     transaction: {
       id: 1,
-      paymentType: 'store_credit',
-      // Only the allocation is stored; the payout is derived from it by
-      // payoutFor at render time, so the bonus rate lives in exactly one
-      // place and old transactions cannot disagree with the function.
-      allocation: { cash: 0, check: 0, store_credit: 117 },
+      bankTransferAmount: 0,
+      storeCreditAmount: 117,
       totalPrice: 117,
+      payoutAmount: 134.55,
       completedById: 3,
       completedAt: '2026-10-18T12:05:00Z',
     },
@@ -245,26 +243,42 @@ export const STORE_CREDIT_BONUS = 0.15
 
 /**
  * Turn an allocation of the cart's cash value into what is actually handed
- * over. `allocation` is { cash, check, store_credit } in cash-value dollars.
+ * over. `allocation` is { bank_transfer, store_credit } in cash-value dollars.
  *
- * Only the store credit line is grossed up -- $60 of cash value taken as
- * credit becomes $69 of credit.
+ * Only the store-credit portion is grossed up -- $60 of cash value taken as
+ * credit becomes $69 of credit. This is the one place the payout is worked
+ * out: the page shows it and sends it, and the server stores what it is sent.
+ *
+ * Sums are in whole cents. The credit value is deliberately rounded the way
+ * the original code did it (the credit times 1.15 in floating point, then to
+ * the cent), so results are unchanged. That rounds a half cent inconsistently
+ * ($42.50 of credit gives a $6.37 bonus, not $6.38); see "Known gaps" in the
+ * README.
  */
 export function payoutFor(allocation) {
-  const cash = Number(allocation.cash) || 0
-  const check = Number(allocation.check) || 0
+  const bank = Number(allocation.bank_transfer) || 0
   const credit = Number(allocation.store_credit) || 0
-  const creditValue = toDollars(toCents(credit * (1 + STORE_CREDIT_BONUS)))
+  const bankCents = toCents(bank)
+  const creditCents = toCents(credit)
+  const creditValueCents = toCents(credit * (1 + STORE_CREDIT_BONUS))
+  const bonusCents = creditValueCents - creditCents
 
   return {
-    cash,
-    check,
-    credit,
-    creditValue,
-    bonus: toDollars(toCents(creditValue - credit)),
-    allocated: toDollars(toCents(cash + check + credit)),
-    handedOver: toDollars(toCents(cash + check + creditValue)),
+    bank: toDollars(bankCents),
+    credit: toDollars(creditCents),
+    creditValue: toDollars(creditValueCents),
+    bonus: toDollars(bonusCents),
+    allocated: toDollars(bankCents + creditCents),
+    handedOver: toDollars(bankCents + creditValueCents),
   }
+}
+
+// True when a typed amount is something the server will accept: a
+// non-negative number with at most 2 decimals. Empty counts as 0.
+export function isMoneyAmount(text) {
+  if (text === '' || text == null) return true
+  const n = Number(text)
+  return Number.isFinite(n) && n >= 0 && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6
 }
 
 export function cartTotal(cart) {

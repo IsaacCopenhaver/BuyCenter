@@ -24,6 +24,7 @@ function seed() {
   return {
     nextItemId: 10,
     nextCartId: 100,
+    nextTransactionId: 10,
     customers: [DANA, MARCUS],
     users: [OTHER_USER, TEST_USER],
     carts: [
@@ -50,8 +51,9 @@ function seed() {
         transaction: {
           id: 1,
           totalPrice: '18.00',
+          bankTransferAmount: '0.00',
+          storeCreditAmount: '18.00',
           payoutAmount: '20.70',
-          paymentType: 'store_credit',
           completedAt: '2026-11-20T16:00:00.000Z',
           completedById: 3,
         },
@@ -158,7 +160,7 @@ export function installCartApi({ me = TEST_USER, failWith, writeDelayMs = 0 } = 
       return json({ cart: { id: cart.id } }, 201)
     }
 
-    const match = path.match(/^\/api\/carts\/(\d+)(?:\/(items|buyers)(?:\/(\d+))?)?$/)
+    const match = path.match(/^\/api\/carts\/(\d+)(?:\/(items|buyers|transaction)(?:\/(\d+))?)?$/)
     if (!match) return new Response(null, { status: 404 })
 
     const cart = db.carts.find((c) => c.id === Number(match[1]))
@@ -176,6 +178,35 @@ export function installCartApi({ me = TEST_USER, failWith, writeDelayMs = 0 } = 
     // Everything below changes the cart, and a completed one is a record.
     if (cart.status !== 'in_progress') {
       return fail(409, `Cart ${cart.id} is ${cart.status} and can't be changed`)
+    }
+
+    // Checkout. Mirrors the server: validates the four figures, checks the cart can be
+    // completed, and stores the figures exactly as sent -- no recalculation.
+    if (part === 'transaction' && method === 'POST') {
+      const fields = ['totalPrice', 'bankTransferAmount', 'storeCreditAmount', 'payoutAmount']
+      const valid = (v) => typeof v === 'number' && v >= 0 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6
+      if (Object.keys(body).some((k) => !fields.includes(k)) || !fields.every((f) => valid(body[f]))) {
+        return fail(400, 'totalPrice, bankTransferAmount, storeCreditAmount, payoutAmount are required, non-negative numbers with at most 2 decimals')
+      }
+      if (cents(body.bankTransferAmount) + cents(body.storeCreditAmount) !== cents(body.totalPrice)) {
+        return fail(400, 'bankTransferAmount and storeCreditAmount must add up to totalPrice')
+      }
+      if (cart.customerId === null) return fail(409, 'Cart needs a customer before checkout')
+      if (cart.items.length === 0) return fail(409, "Cart has no items and can't be checked out")
+
+      cart.transaction = {
+        id: db.nextTransactionId++,
+        cartId: cart.id,
+        customerId: cart.customerId,
+        totalPrice: money(body.totalPrice),
+        bankTransferAmount: money(body.bankTransferAmount),
+        storeCreditAmount: money(body.storeCreditAmount),
+        payoutAmount: money(body.payoutAmount),
+        completedAt: new Date().toISOString(),
+        completedById: me.id,
+      }
+      cart.status = 'completed'
+      return json({ transaction: cart.transaction }, 201)
     }
 
     if (part === 'buyers') {

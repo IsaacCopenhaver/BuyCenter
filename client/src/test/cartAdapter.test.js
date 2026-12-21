@@ -48,15 +48,16 @@ describe('cartFromApi', () => {
     expect(cartFromApi(base).transaction).toBeNull()
   })
 
-  it('reads a stored transaction as numbers, with the one method carrying the total', () => {
+  it('reads a stored transaction as numbers, with both methods and the bonus', () => {
     const cart = cartFromApi({
       ...base,
       status: 'completed',
       transaction: {
         id: 1,
         totalPrice: '42.50',
+        bankTransferAmount: '0.00',
+        storeCreditAmount: '42.50',
         payoutAmount: '48.88',
-        paymentType: 'store_credit',
         completedAt: 'y',
         completedById: 3,
         completedBy: buyers[1],
@@ -64,10 +65,46 @@ describe('cartFromApi', () => {
     })
     expect(cart.transaction).toMatchObject({
       totalPrice: 42.5,
+      bankTransferAmount: 0,
+      storeCreditAmount: 42.5,
       payoutAmount: 48.88,
-      allocation: { store_credit: 42.5 },
+      bonus: 6.38,
       completedBy: buyers[1],
     })
+  })
+
+  it('reads a split transaction, taking the bonus from the stored payout', () => {
+    const { transaction } = cartFromApi({
+      ...base,
+      status: 'completed',
+      transaction: {
+        id: 2,
+        totalPrice: '100.00',
+        bankTransferAmount: '40.00',
+        storeCreditAmount: '60.00',
+        payoutAmount: '109.00',
+        completedAt: 'y',
+        completedById: 3,
+      },
+    })
+    expect(transaction).toMatchObject({ bankTransferAmount: 40, storeCreditAmount: 60, bonus: 9 })
+  })
+
+  it('does not drift subtracting cents (0.29 + bonus)', () => {
+    const { transaction } = cartFromApi({
+      ...base,
+      status: 'completed',
+      transaction: {
+        id: 3,
+        totalPrice: '19.99',
+        bankTransferAmount: '0.00',
+        storeCreditAmount: '19.99',
+        payoutAmount: '22.99',
+        completedAt: 'y',
+        completedById: 3,
+      },
+    })
+    expect(transaction.bonus).toBe(3)
   })
 })
 
