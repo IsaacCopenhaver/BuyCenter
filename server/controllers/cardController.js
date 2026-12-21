@@ -1,5 +1,6 @@
 import { Op } from 'sequelize'
-import { Card, CardSet, Game } from '../models/index.js'
+import { Card } from '../models/index.js'
+import { cardSetInclude } from '../utils/cardIncludes.js'
 import { parseId } from '../utils/parseId.js'
 import { paginationMeta, parsePagination } from '../utils/pagination.js'
 import { escapeLike } from '../utils/escapeLike.js'
@@ -55,19 +56,8 @@ export async function getCards(req, res) {
             where.setId = setId
         }
 
-        // Set and game names for display. belongsTo joins return one row per
-        // card, so findAndCountAll's count stays correct.
-        const setInclude = {
-            model: CardSet,
-            attributes: ['id', 'name'],
-            include: [{ model: Game, attributes: ['id', 'name'] }],
-        }
-
-        if (gameId) {
-            setInclude.where = { gameId }
-        }
-
-        const include = [setInclude]
+        // Set and game names for display (see cardSetInclude).
+        const include = [cardSetInclude(gameId ? { gameId } : undefined)]
 
         const { count, rows } = await Card.findAndCountAll({
             where,
