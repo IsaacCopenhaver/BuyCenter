@@ -144,21 +144,24 @@ Everything is mounted under `/api`.
 | `POST /api/auth/login` | public | email + password, sets the session cookie |
 | `GET /api/auth/me` | session | 401 is the normal "not signed in" answer |
 | `POST /api/auth/logout` | public | idempotent on purpose |
-| `GET /api/cards` | session | paginated: `?page=1&limit=10`, max limit 100 |
+| `GET /api/cards` | session | paginated: `?page=1&limit=10`, max limit 100; `?q=` matches the name; `?gameId=` and `?setId=` filter. Each card carries its set and game |
+| `GET /api/games` | session | every game, `{ data: [{ id, name }] }`, ordered by name. Not paginated: it feeds a dropdown |
+| `GET /api/sets` | session | every set, `?gameId=` to narrow. Not paginated, for the same reason |
 | `GET /api/users` | session | paginated; public fields only |
 | `GET /api/customers` | session | paginated; `?q=` searches name, email, and phone (see below) |
 | `GET /api/customers/:id` | session | `{ customer }` |
 | `POST /api/customers` | session | `firstName`, `lastName`, and `phoneNumber` or `email`; 409 on a duplicate email or phone |
-| `GET /api/carts` | session | paginated |
+| `GET /api/carts` | session | paginated, newest first; `?status=` and `?buyerId=` filter. Each row has `buyers`, `cardCount` and `total` |
 | `POST /api/carts` | session | the creator is added as a buyer; `customerId` optional |
-| `GET /api/carts/:id` | session | with customer, items, and buyers |
+| `GET /api/carts/:id` | session | with customer, buyers, items (each with its card, set and game), and the `transaction` (with `completedBy`) once completed |
 | `PATCH /api/carts/:id` | session | change or clear `customerId` |
 | `DELETE /api/carts/:id` | session | in-progress carts only |
 | `POST /api/carts/:id/items` | session | merges into a matching card/printing/condition/price line |
 | `PATCH /api/carts/:id/items/:itemId` | session | may merge into a matching line |
+| `PATCH /api/carts/:id/items` | session | bulk: `{ items: [{ id, offerPrice?, condition?, printing? }] }`, all in one transaction (1 to 200). Used for "set cart total" and its undo. Does not merge lines |
 | `DELETE /api/carts/:id/items/:itemId` | session | |
 | `PUT /api/carts/:id/buyers/:userId` | session | idempotent |
-| `DELETE /api/carts/:id/buyers/:userId` | session | a cart keeps at least one buyer |
+| `DELETE /api/carts/:id/buyers/:userId` | session | a cart keeps at least one buyer, but the creator is not locked on: once someone else is a buyer, the creator can be removed |
 | `POST /api/carts/:id/transaction` | session | checkout: writes a BuyTransaction and completes the cart |
 
 Errors are `{ "error": "message" }`. Completed carts can be read but not changed.
