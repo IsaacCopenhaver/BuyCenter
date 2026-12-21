@@ -1,4 +1,4 @@
-import { DEFAULT_OFFER_RATE, startingOffer, suggestedOffer } from '@/shared/data/offers.js'
+import { DEFAULT_OFFER_RATE, offerFor, startingOffer, suggestedOffer } from '@/shared/data/offers.js'
 import { groupFromApiCard } from '@/shared/data/cardAdapter.js'
 
 const apiCard = (overrides = {}) => ({
@@ -50,6 +50,36 @@ describe('suggestedOffer', () => {
   it('suggests nothing for a Near Mint card with no market price', () => {
     expect(suggestedOffer(printing(apiCard({ marketPrice: null }), 'Normal'), 'NM')).toBeNull()
     expect(suggestedOffer(printing(apiCard({ marketPrice: null }), 'Normal'), 'LP')).toBe(0)
+  })
+})
+
+describe('offerFor', () => {
+  it('reports a stored buy price as not suggested', () => {
+    const card = printing(apiCard({ buyPrice: { Normal: { NM: 3.1 } } }), 'Normal')
+    expect(offerFor(card, 'NM')).toEqual({ amount: 3.1, suggested: false })
+  })
+
+  it('reports the default rule as suggested, for Near Mint and for other conditions', () => {
+    const card = printing(apiCard(), 'Normal')
+    expect(offerFor(card, 'NM')).toEqual({ amount: 1.25, suggested: true })
+    expect(offerFor(card, 'LP')).toEqual({ amount: 0, suggested: true })
+  })
+
+  it('treats a buyPrice of 0 as uninitialized, so it is suggested', () => {
+    const card = printing(apiCard({ buyPrice: { Normal: { NM: 0 } } }), 'Normal')
+    expect(offerFor(card, 'NM')).toEqual({ amount: 1.25, suggested: true })
+  })
+
+  it('has no amount, and nothing to flag, for a card with neither price', () => {
+    const card = printing(apiCard({ marketPrice: null }), 'Normal')
+    expect(offerFor(card, 'NM')).toEqual({ amount: null, suggested: false })
+  })
+
+  it('agrees with suggestedOffer everywhere', () => {
+    const card = printing(apiCard({ buyPrice: { Normal: { LP: 0.8 } } }), 'Normal')
+    for (const condition of ['NM', 'LP', 'MP', 'HP', 'DMG']) {
+      expect(offerFor(card, condition).amount).toBe(suggestedOffer(card, condition))
+    }
   })
 })
 

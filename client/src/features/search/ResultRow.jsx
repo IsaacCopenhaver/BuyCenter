@@ -12,6 +12,7 @@ import {
   setFor,
   stockFor,
 } from '@/shared/data/catalog.js'
+import { offerFor, suggestionNote } from '@/shared/data/offers.js'
 import PriceGrid from './PriceGrid.jsx'
 import './ResultRow.css'
 
@@ -42,7 +43,9 @@ function ResultRow({ group, onAdd, addLabel, gridOpen, onToggleGrid, justAdded }
 
   const set = setFor(card)
   const game = gameFor(card)
-  const buy = priceFor(card, 'buyPrice', condition)
+  // A stored buy price, or else the default offer -- marked, so the two
+  // can't be mistaken for each other.
+  const offer = offerFor(card, condition)
   const market = priceFor(card, 'marketPrice', condition)
   const stock = stockFor(card, condition)
 
@@ -99,7 +102,13 @@ function ResultRow({ group, onAdd, addLabel, gridOpen, onToggleGrid, justAdded }
         )}
 
         <div className="result-prices">
-          <span className="result-buy">{money(buy)}</span>
+          <span
+            className={`result-buy${offer.suggested ? ' is-suggested' : ''}`}
+            title={offer.suggested ? suggestionNote(condition) : undefined}
+          >
+            {money(offer.amount)}
+            {offer.suggested && <span className="result-tag"> suggested</span>}
+          </span>
           <span className="muted">market {money(market)}</span>
         </div>
 

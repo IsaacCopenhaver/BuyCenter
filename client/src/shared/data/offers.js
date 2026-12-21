@@ -17,13 +17,31 @@ const NEAR_MINT = 'NM'
  *  - Every other condition: $0.
  */
 export function suggestedOffer(card, condition) {
-  const buy = priceFor(card, 'buyPrice', condition)
-  if (buy != null && buy > 0) return buy
+  return offerFor(card, condition).amount
+}
 
-  if (condition !== NEAR_MINT) return 0
+/**
+ * The same rule, labelled: `amount` is what a card is offered at, and
+ * `suggested` says whether that came from the default rule rather than from a
+ * stored buy price. The search rows and the price grid use it to tell a price
+ * the shop has set apart from one the app worked out.
+ */
+export function offerFor(card, condition) {
+  const buy = priceFor(card, 'buyPrice', condition)
+  if (buy != null && buy > 0) return { amount: buy, suggested: false }
+
+  if (condition !== NEAR_MINT) return { amount: 0, suggested: true }
 
   const market = priceFor(card, 'marketPrice', condition)
-  return market == null ? null : Math.round(market * DEFAULT_OFFER_RATE * 100) / 100
+  if (market == null) return { amount: null, suggested: false }
+  return { amount: Math.round(market * DEFAULT_OFFER_RATE * 100) / 100, suggested: true }
+}
+
+// Why a suggested offer is what it is, for a tooltip.
+export function suggestionNote(condition) {
+  return condition === NEAR_MINT
+    ? 'Suggested offer: half the Near Mint market price. No buy price is stored for this card.'
+    : 'Suggested offer: $0 for any condition other than Near Mint. No buy price is stored for this card.'
 }
 
 // What a new line is added at. A line has to carry an offer, so with no

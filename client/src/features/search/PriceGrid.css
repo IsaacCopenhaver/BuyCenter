@@ -88,6 +88,11 @@ button.grid-cell:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* A default offer rather than a stored buy price. */
+.grid-price.is-suggested {
+  font-style: italic;
+}
+
 .grid-stock {
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;

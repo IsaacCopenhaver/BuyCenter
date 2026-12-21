@@ -28,6 +28,17 @@ const CARDS = [
     marketPrice: { Normal: { market: 260 }, Foil: { market: 4800 } },
     CardSet: SET,
   },
+  // Neither a buy price nor a market price: nothing to suggest at NM.
+  {
+    shopifyProductId: '3',
+    name: 'Mystery Token',
+    collectorNumber: '1/102',
+    rarity: 'Token',
+    tcgProductId: 33,
+    buyPrice: null,
+    marketPrice: null,
+    CardSet: SET,
+  },
 ]
 
 const LOOKUPS = {
@@ -120,6 +131,37 @@ describe('search results', () => {
 
     await user.selectOptions(screen.getByLabelText(/condition for haywire mite/i), 'LP')
     expect(screen.getByText('$2.45')).toBeInTheDocument()
+  })
+
+  it('marks a suggested offer, and leaves a stored buy price unmarked', async () => {
+    const { user, input } = setup()
+    await find(user, input, 'haywire', 'Haywire Mite')
+    // Stored: shown as is, no tag.
+    expect(screen.getByText('$3.10')).toBeInTheDocument()
+    expect(screen.queryByText(/suggested/i)).not.toBeInTheDocument()
+
+    await user.clear(input)
+    await find(user, input, 'charizard', 'Charizard')
+    // No buy price: half of the $260.00 market, tagged as a suggestion.
+    const offer = screen.getByText(/\$130\.00/)
+    expect(offer).toHaveTextContent('$130.00 suggested')
+    expect(offer).toHaveAttribute('title', expect.stringMatching(/half the near mint market/i))
+  })
+
+  it('suggests $0 for another condition, and still says it is a suggestion', async () => {
+    const { user, input } = setup()
+    await find(user, input, 'charizard', 'Charizard')
+    await user.selectOptions(screen.getByLabelText(/condition for charizard/i), 'LP')
+    const offer = screen.getByText(/\$0\.00/, { selector: '.result-buy' })
+    expect(offer).toHaveTextContent('$0.00 suggested')
+    expect(offer).toHaveAttribute('title', expect.stringMatching(/other than near mint/i))
+  })
+
+  it('shows a dash when there is nothing to suggest at Near Mint', async () => {
+    const { user, input } = setup()
+    await find(user, input, 'mystery', 'Mystery Token')
+    expect(document.querySelector('.result-buy')).toHaveTextContent('—')
+    expect(screen.queryByText(/suggested/i)).not.toBeInTheDocument()
   })
 
   it('names the set and game on each result', async () => {
@@ -260,6 +302,60 @@ describe('the printing x condition grid', () => {
     const [card, options] = onAdd.mock.calls[0]
     expect(card.printing).toBe('Normal')
     expect(options).toMatchObject({ condition: 'LP' })
+  })
+})
+
+describe('the price grid for a card with no stored buy price', () => {
+  async function openGrid(onAdd, text = 'charizard', name = 'Charizard') {
+    const { user, input } = setup({ onAdd })
+    await find(user, input, text, name)
+    await user.click(screen.getByRole('button', { name: new RegExp(`show stock and prices for ${text}`, 'i') }))
+    return user
+  }
+
+  it('shows the default offers, marked, instead of dashes', async () => {
+    await openGrid(vi.fn())
+    const table = screen.getByRole('table')
+    // Half of each printing's Near Mint market price.
+    expect(within(table).getByRole('button', { name: /charizard, normal, near mint: \$130\.00 suggested/i })).toBeInTheDocument()
+    expect(within(table).getByRole('button', { name: /charizard, foil, near mint: \$2,400\.00 suggested/i })).toBeInTheDocument()
+    // $0 everywhere else.
+    expect(within(table).getByRole('button', { name: /charizard, normal, lightly played: \$0\.00 suggested/i })).toBeInTheDocument()
+    expect(within(table).queryByText('—')).not.toBeInTheDocument()
+    expect(table.querySelectorAll('.grid-price.is-suggested')).toHaveLength(10)
+  })
+
+  it('adds at the clicked printing and condition', async () => {
+    const onAdd = vi.fn()
+    const user = await openGrid(onAdd)
+    await user.click(screen.getByRole('button', { name: /add 1 — charizard, foil, near mint/i }))
+
+    const [card, options] = onAdd.mock.calls[0]
+    expect(card.printing).toBe('Foil')
+    expect(options).toMatchObject({ condition: 'NM' })
+  })
+
+  it('leaves a stored buy price unmarked', async () => {
+    await openGrid(vi.fn(), 'haywire', 'Haywire Mite')
+    const stored = screen.getByRole('button', { name: /haywire mite, normal, near mint: \$3\.10$/i })
+    expect(stored.querySelector('.grid-price')).not.toHaveClass('is-suggested')
+    // MP is stored; HP and DMG have no stored price, so they fall back to $0.
+    expect(screen.getByRole('button', { name: /haywire mite, normal, heavily played: \$0\.00 suggested/i })).toBeInTheDocument()
+  })
+
+  it('shows a dash, not a button, where there is nothing to suggest', async () => {
+    await openGrid(vi.fn(), 'mystery', 'Mystery Token')
+    const table = screen.getByRole('table')
+    const nm = within(table).getByLabelText(/mystery token, normal, near mint: —/i)
+    expect(nm.tagName).toBe('SPAN')
+    expect(within(table).queryByRole('button', { name: /near mint/i })).not.toBeInTheDocument()
+    // Other conditions still default to $0.
+    expect(within(table).getByRole('button', { name: /lightly played: \$0\.00 suggested/i })).toBeInTheDocument()
+  })
+
+  it('says what italics mean', async () => {
+    await openGrid(vi.fn())
+    expect(screen.getByRole('table').querySelector('caption')).toHaveTextContent(/italic prices are suggested offers/i)
   })
 })
 

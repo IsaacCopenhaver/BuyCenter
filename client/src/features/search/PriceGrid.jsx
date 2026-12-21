@@ -1,4 +1,5 @@
 import { conditionLabel, money, priceGrid } from '@/shared/data/catalog.js'
+import { offerFor, suggestionNote } from '@/shared/data/offers.js'
 import './PriceGrid.css'
 
 /**
@@ -8,6 +9,10 @@ import './PriceGrid.css'
  * their hand actually sits in, so each cell is also the fastest way to add
  * that exact combination -- clicking one adds at that printing and condition
  * rather than making them add the default and correct it twice.
+ *
+ * A cell shows the stored buy price when there is one. Where there isn't, it
+ * shows the default offer (half of Near Mint market, $0 otherwise) in italics,
+ * so a price someone set and a price the app worked out look different.
  */
 function PriceGrid({ card, printings, quantity, onAdd }) {
   const { conditions, rows } = priceGrid(card, printings)
@@ -19,6 +24,7 @@ function PriceGrid({ card, printings, quantity, onAdd }) {
           Buy price and on-hand count, by printing and condition
           {onAdd &&
             ` — click a price to add ${quantity > 1 ? `${quantity} of ` : ''}that combination`}
+          . Italic prices are suggested offers, not stored buy prices.
         </caption>
         <thead>
           <tr>
@@ -38,24 +44,29 @@ function PriceGrid({ card, printings, quantity, onAdd }) {
             >
               <th scope="row">{row.card.printing}</th>
               {row.cells.map((cell) => {
+                const offer = offerFor(row.card, cell.condition)
                 const stockText = cell.stock != null ? `, ${cell.stock} on hand` : ''
-                const label = `${row.card.name}, ${row.card.printing}, ${conditionLabel(cell.condition)}: ${money(cell.price)}${stockText}`
+                const priceText = `${money(offer.amount)}${offer.suggested ? ' suggested' : ''}`
+                const label = `${row.card.name}, ${row.card.printing}, ${conditionLabel(cell.condition)}: ${priceText}${stockText}`
+                const priceClass = `grid-price${offer.suggested ? ' is-suggested' : ''}`
+                const note = offer.suggested ? suggestionNote(cell.condition) : undefined
 
                 return (
                   <td key={cell.condition} className={cell.stock === 0 ? 'is-empty' : ''}>
-                    {onAdd && cell.price != null ? (
+                    {onAdd && offer.amount != null ? (
                       <button
                         type="button"
                         className="grid-cell"
                         onClick={() => onAdd(row.card, { condition: cell.condition })}
                         aria-label={`Add ${quantity} — ${label}`}
+                        title={note}
                       >
-                        <span className="grid-price">{money(cell.price)}</span>
+                        <span className={priceClass}>{money(offer.amount)}</span>
                         <span className="grid-stock">{cell.stock}</span>
                       </button>
                     ) : (
-                      <span className="grid-cell is-static" aria-label={label}>
-                        <span className="grid-price">{money(cell.price)}</span>
+                      <span className="grid-cell is-static" aria-label={label} title={note}>
+                        <span className={priceClass}>{money(offer.amount)}</span>
                         <span className="grid-stock">{cell.stock}</span>
                       </span>
                     )}
