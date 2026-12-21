@@ -1,17 +1,15 @@
 import sequelize from '../db/database.js'
 import { BuyTransaction } from '../models/index.js'
 import { lockEditableCart } from '../utils/cartLock.js'
-import { parseMoney } from '../utils/money.js'
+import { parseCheckoutBody } from '../utils/checkoutInput.js'
 import { parseId } from '../utils/parseId.js'
 import { sendResult } from '../utils/sendResult.js'
 
-// Read from the model so this list can't drift from the ENUM.
-const PAYMENT_TYPES = BuyTransaction.getAttributes().paymentType.values
-const CHECKOUT_FIELDS = ['totalPrice', 'payoutAmount', 'paymentType']
-
 // Completes a cart: records the buy transaction and marks the cart
-// completed, together. Prices are the client's negotiated values, stored
-// as-is; the backend does no pricing math.
+// completed, together. The figures are the client's: the negotiated total,
+// the bank transfer and store credit amounts, and the payout (which includes
+// the store-credit bonus) are stored as submitted. The backend validates
+// them and does no pricing math.
 export async function checkoutCart(req, res) {
     try {
         const cartId = parseId(req.params.id)
@@ -22,33 +20,16 @@ export async function checkoutCart(req, res) {
             })
         }
 
-        const body = req.body ?? {}
+        const parsed = parseCheckoutBody(req.body ?? {})
 
-        const unknownFields = Object.keys(body).filter((key) => !CHECKOUT_FIELDS.includes(key))
-
-        if (unknownFields.length > 0) {
-            return res.status(400).json({
-                error: `Only ${CHECKOUT_FIELDS.join(', ')} are accepted (got: ${unknownFields.join(', ')})`
-            })
-        }
-
-        const totalPrice = parseMoney(body.totalPrice)
-        const payoutAmount = parseMoney(body.payoutAmount)
-
-        if (totalPrice === null || payoutAmount === null) {
-            return res.status(400).json({
-                error: 'totalPrice and payoutAmount must be non-negative numbers with at most 2 decimals'
-             })
-        }
-
-        if (!PAYMENT_TYPES.includes(body.paymentType)) {
-            return res.status(400).json({
-                error: `paymentType must be one of: ${PAYMENT_TYPES.join(', ')}`
-            })
+        if (parsed.error) {
+            return res.status(400).json({ error: parsed.error })
         }
 
         const result = await sequelize.transaction(async (transaction) => {
-            // Also blocks a second checkout: a completed cart gets the 409.
+            // Everything that changes a cart takes this same lock first, so
+            // a checkout can't interleave with an edit. It also blocks a
+            // second checkout: a completed cart gets the 409.
             const { cart, response } = await lockEditableCart(cartId, transaction)
 
             if (response) {
@@ -72,9 +53,7 @@ export async function checkoutCart(req, res) {
             const buyTransaction = await BuyTransaction.create({
                 cartId,
                 customerId: cart.customerId,
-                totalPrice,
-                payoutAmount,
-                paymentType: body.paymentType,
+                ...parsed.values,
                 // From the session, never the body: the server decides who
                 // completed it.
                 completedById: req.user.id,
