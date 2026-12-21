@@ -5,9 +5,9 @@ import {
   conditionLabel,
   defaultCondition,
   money,
-  priceFor,
   searchResults,
 } from '@/shared/data/catalog.js'
+import { startingOffer } from '@/shared/data/offers.js'
 import Banner from '@/shared/ui/Banner.jsx'
 import CardImage from '@/shared/ui/CardImage.jsx'
 import ResultRow from './ResultRow.jsx'
@@ -187,7 +187,7 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add',
               </span>
               <span className="banner-meta">
                 {added.card.printing} · {conditionLabel(added.condition)} ·{' '}
-                {money(priceFor(added.card, 'buyPrice', added.condition))} each
+                {money(startingOffer(added.card, added.condition))} each
               </span>
             </span>
           </>
