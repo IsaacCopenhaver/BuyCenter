@@ -24,10 +24,13 @@ export function groupFromApiCard(apiCard) {
       printing,
       // Agreed shape is buyPrice[printing][condition]; null until CardPopulation fills it.
       buyPrice: apiCard.buyPrice?.[printing] ?? null,
-      // The pricing metafield is per printing, not per condition.
+      // The pricing metafield is one number per printing and it is a Near Mint
+      // price, so only NM is filled in. The other conditions are "based
+      // around" it, not equal to it (Isaac, Dec 17), and stay empty until a
+      // rule for them exists.
       marketPrice:
         typeof market === 'number'
-          ? Object.fromEntries(CONDITIONS.map((c) => [c.code, market]))
+          ? Object.fromEntries(CONDITIONS.map((c) => [c.code, c.code === 'NM' ? market : null]))
           : null,
     }
   })

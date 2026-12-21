@@ -29,10 +29,11 @@ describe('groupFromApiCard', () => {
     expect(foil.buyPrice).toBeNull()
   })
 
-  it('uses the printing market price for every condition', () => {
+  it('fills the market price for Near Mint only', () => {
     const foil = groupFromApiCard(ahri).printings[1]
     expect(foil.marketPrice.NM).toBe(415.19)
-    expect(foil.marketPrice.DMG).toBe(415.19)
+    expect(foil.marketPrice.LP).toBeNull()
+    expect(foil.marketPrice.DMG).toBeNull()
   })
 
   it('still renders one row for a card with no pricing', () => {
