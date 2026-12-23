@@ -80,6 +80,9 @@ export function useCart(cartId) {
   // The same flag as `completing`, readable synchronously: a double click
   // lands before React has re-rendered the disabled button.
   const completingRef = useRef(false)
+  // How many actions the server has refused so far, and the last reason.
+  // Checkout compares the count before and after it sends waiting edits.
+  const failures = useRef({ count: 0, message: '' })
 
   // Sends every waiting edit now, so nothing typed is lost to a navigation or
   // to the next action reading the cart before the edit reached the server.
@@ -168,6 +171,7 @@ export function useCart(cartId) {
         try {
           await task()
         } catch (error) {
+          failures.current = { count: failures.current.count + 1, message: error.message }
           if (alive.current) setActionError(error.message)
         }
 
@@ -304,14 +308,24 @@ export function useCart(cartId) {
   // Completes the buy with the figures the page is showing (total, split and
   // payout). Anything typed and still waiting is sent first and allowed to
   // finish, so the saved lines are the ones those figures were worked out from.
+  // If the server refuses one of those edits, the figures describe a cart that
+  // was never saved, so the buy is not recorded; the cart is re-read and the
+  // person works the figures out again.
   const checkout = useCallback(
     ({ totalPrice, bankTransferAmount, storeCreditAmount, payoutAmount }) => {
       if (completingRef.current) return Promise.resolve()
       completingRef.current = true
       setCompleting(true)
+      const failedBefore = failures.current.count
       flushPending()
 
       return run(async () => {
+        if (failures.current.count !== failedBefore) {
+          throw new Error(
+            `A change to this cart wasn't saved (${failures.current.message}), so the buy was not completed. Check the cart and try again.`,
+          )
+        }
+
         await checkoutCart(cartId, {
           totalPrice,
           bankTransferAmount,

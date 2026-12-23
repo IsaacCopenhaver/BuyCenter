@@ -543,6 +543,53 @@ describe('completing a buy', () => {
     expect(api.cart(1).transaction.totalPrice).toBe('186.00')
   })
 
+  // The figures sent at checkout are the ones on screen, and the lines are
+  // saved first so they match. If saving a line is refused, the screen is
+  // showing a price the server never accepted, so the buy must not be
+  // recorded against it.
+  it('does not check out when the typed edit sent just before it is rejected', async () => {
+    const api = installCartApi({ failWith: (method, path) => method === 'PATCH' && path.includes('/items/') })
+    const { user } = await openCart(api)
+    await allocate(user, { bank: 186 })
+
+    // Typed, not yet sent: the total on screen is already $186.
+    const offer = screen.getByLabelText(/offer price for charizard/i)
+    await user.clear(offer)
+    await user.type(offer, '150')
+    await user.click(completeButton())
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/something broke/i)
+    expect(alert).toHaveTextContent(/buy was not completed/i)
+    expect(checkouts(api)).toHaveLength(0)
+    expect(api.cart(1).status).toBe('in_progress')
+    expect(api.cart(1).transaction).toBeNull()
+    // The page went back to what the server holds, and Complete buy is off
+    // again until the amounts add up to that.
+    await waitFor(() => expect(totalText()).toBe('$236.00'))
+    expect(completeButton()).toBeDisabled()
+  })
+
+  it('checks out normally after an earlier edit failed and the page was corrected', async () => {
+    let broken = true
+    const api = installCartApi({ failWith: (method, path) => broken && method === 'PATCH' && path.includes('/items/') })
+    const { user } = await openCart(api)
+
+    const offer = screen.getByLabelText(/offer price for charizard/i)
+    await user.clear(offer)
+    await user.type(offer, '150')
+    expect(await screen.findByRole('alert')).toHaveTextContent(/something broke/i)
+    await waitFor(() => expect(totalText()).toBe('$236.00'))
+
+    broken = false
+    await allocate(user, { bank: 236 })
+    await user.click(completeButton())
+
+    await screen.findByRole('heading', { name: /transaction/i })
+    expect(checkouts(api)).toHaveLength(1)
+    expect(api.cart(1).transaction.totalPrice).toBe('236.00')
+  })
+
   it('sends one checkout even if the button is pressed twice', async () => {
     const api = installCartApi({ writeDelayMs: 100 })
     const { user } = await openCart(api)
