@@ -464,14 +464,18 @@ describe('the filters and the request', () => {
     )
   })
 
-  it('keeps the Type filter on screen but does not send it yet', async () => {
+  it('shows the Type filter disabled, as raw only, and says why', async () => {
     const { user, input, fetchMock } = setup()
     await find(user, input, 'haywire', 'Haywire Mite')
     const before = fetchMock.mock.calls.length
 
-    await user.selectOptions(screen.getByLabelText('Type'), 'graded')
-    // Graded cards are not served yet, so choosing it neither searches again
-    // nor hides results.
+    // Graded cards are not served yet, so the filter cannot be changed: it
+    // shows what a search actually returns, and explains itself on hover.
+    const type = screen.getByLabelText('Type')
+    expect(type).toBeDisabled()
+    expect(type).toHaveValue('raw')
+    expect(type).toHaveAttribute('title', expect.stringMatching(/graded cards aren't supported yet/i))
+    await user.click(type)
     expect(fetchMock.mock.calls.length).toBe(before)
     expect(rows()).toHaveLength(1)
   })

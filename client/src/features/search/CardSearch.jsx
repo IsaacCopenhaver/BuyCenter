@@ -24,7 +24,6 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
   const [query, setQuery] = useState('')
   const [gameId, setGameId] = useState('')
   const [setId, setSetId] = useState('')
-  const [type, setType] = useState('')
   const [openGrid, setOpenGrid] = useState(null)
   const [added, setAdded] = useState(null)
   const searchId = useId()
@@ -134,10 +133,17 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
             </select>
           </label>
 
-          {/* Type isn't sent to the API yet: pending graded card support (roadmap 5.5/5.7). */}
+          {/* Disabled until graded cards are supported (roadmap 5.5/5.7): the API
+              serves raw cards only, so "Raw only" is what a search returns and
+              choosing another type would change nothing. The options stay so
+              enabling it later is removing `disabled` and sending the value. */}
           <label>
             <span className="muted">Type</span>
-            <select value={type} onChange={(e) => setType(e.target.value)}>
+            <select
+              value="raw"
+              disabled
+              title="Graded cards aren't supported yet, so searches return raw cards only."
+            >
               <option value="">Raw and graded</option>
               <option value="raw">Raw only</option>
               <option value="graded">Graded only</option>
