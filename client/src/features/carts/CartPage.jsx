@@ -461,7 +461,6 @@ export default function Cart() {
             </dl>
           </section>
         )}
-
       </main>
     </>
   )

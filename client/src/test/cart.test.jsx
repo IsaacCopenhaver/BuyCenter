@@ -187,7 +187,7 @@ describe('adding from the in-cart search', () => {
 })
 
 describe('buyers', () => {
-  it('lists the real staff and ticks the cart\'s buyers', async () => {
+  it("lists the real staff and ticks the cart's buyers", async () => {
     const api = installCartApi()
     await openCart(api)
     expect(await screen.findByRole('checkbox', { name: /priya shah/i })).not.toBeChecked()
@@ -377,9 +377,7 @@ describe('undo', () => {
     await waitFor(() => expect(api.cart(1).items[1].quantity).toBe(6))
     await user.click(screen.getByRole('button', { name: /undo price change/i }))
 
-    await waitFor(() =>
-      expect(screen.getByLabelText(/offer price for pikachu/i)).toHaveValue(9),
-    )
+    await waitFor(() => expect(screen.getByLabelText(/offer price for pikachu/i)).toHaveValue(9))
     expect(screen.getByLabelText(/quantity of pikachu/i)).toHaveValue(6)
   })
 })
@@ -406,8 +404,10 @@ const completeButton = () => screen.getByRole('button', { name: /complete buy|co
 const checkouts = (api) => api.writes().filter((w) => w.path.endsWith('/transaction'))
 
 async function allocate(user, { bank, credit }) {
-  if (bank !== undefined) await user.type(screen.getByLabelText(/amount paid by bank transfer/i), String(bank))
-  if (credit !== undefined) await user.type(screen.getByLabelText(/amount paid by store credit/i), String(credit))
+  if (bank !== undefined)
+    await user.type(screen.getByLabelText(/amount paid by bank transfer/i), String(bank))
+  if (credit !== undefined)
+    await user.type(screen.getByLabelText(/amount paid by store credit/i), String(credit))
 }
 
 describe('completing a buy', () => {
@@ -539,7 +539,10 @@ describe('completing a buy', () => {
     await user.click(completeButton())
 
     await screen.findByRole('heading', { name: /transaction/i })
-    expect(api.writes().map((w) => w.path)).toEqual(['/api/carts/1/items/1', '/api/carts/1/transaction'])
+    expect(api.writes().map((w) => w.path)).toEqual([
+      '/api/carts/1/items/1',
+      '/api/carts/1/transaction',
+    ])
     expect(api.cart(1).transaction.totalPrice).toBe('186.00')
   })
 
@@ -548,7 +551,9 @@ describe('completing a buy', () => {
   // showing a price the server never accepted, so the buy must not be
   // recorded against it.
   it('does not check out when the typed edit sent just before it is rejected', async () => {
-    const api = installCartApi({ failWith: (method, path) => method === 'PATCH' && path.includes('/items/') })
+    const api = installCartApi({
+      failWith: (method, path) => method === 'PATCH' && path.includes('/items/'),
+    })
     const { user } = await openCart(api)
     await allocate(user, { bank: 186 })
 
@@ -572,7 +577,9 @@ describe('completing a buy', () => {
 
   it('checks out normally after an earlier edit failed and the page was corrected', async () => {
     let broken = true
-    const api = installCartApi({ failWith: (method, path) => broken && method === 'PATCH' && path.includes('/items/') })
+    const api = installCartApi({
+      failWith: (method, path) => broken && method === 'PATCH' && path.includes('/items/'),
+    })
     const { user } = await openCart(api)
 
     const offer = screen.getByLabelText(/offer price for charizard/i)
@@ -668,7 +675,9 @@ describe('completing a buy', () => {
   })
 
   it('shows the server message when checkout fails, and stays open', async () => {
-    const api = installCartApi({ failWith: (method, path) => method === 'POST' && path.endsWith('/transaction') })
+    const api = installCartApi({
+      failWith: (method, path) => method === 'POST' && path.endsWith('/transaction'),
+    })
     const { user } = await openCart(api)
     await allocate(user, { bank: 236 })
     await user.click(completeButton())
@@ -830,7 +839,7 @@ describe('starting a cart', () => {
     expect(api.db.customers.at(-1).shopifyCustomerId).toBeNull()
   })
 
-  it('shows the server\'s reason when a customer is refused', async () => {
+  it("shows the server's reason when a customer is refused", async () => {
     const { user } = await openNewCart()
     await user.click(screen.getByRole('button', { name: /new customer/i }))
     await user.type(screen.getByLabelText(/first name/i), 'Dana')

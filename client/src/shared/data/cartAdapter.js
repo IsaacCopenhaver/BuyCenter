@@ -8,8 +8,10 @@ export function cartItemFromApi(item) {
   const { printings } = groupFromApiCard(item.Card)
   // The line stores the printing by name. A printing the card no longer lists
   // still has to render, so it falls back to a copy of the first one.
-  const card =
-    printings.find((p) => p.printing === item.printing) ?? { ...printings[0], printing: item.printing }
+  const card = printings.find((p) => p.printing === item.printing) ?? {
+    ...printings[0],
+    printing: item.printing,
+  }
 
   return {
     id: item.id,

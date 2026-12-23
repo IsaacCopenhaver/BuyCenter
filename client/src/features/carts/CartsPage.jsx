@@ -30,7 +30,13 @@ export default function Carts() {
   const buyerFilter = params.get('buyer')
 
   // Filtered by the server, so the list, its count and its page all agree.
-  const { carts: visible, total, limit, loading, error } = useCarts({
+  const {
+    carts: visible,
+    total,
+    limit,
+    loading,
+    error,
+  } = useCarts({
     status,
     buyerId: buyerFilter ?? '',
   })
@@ -122,7 +128,6 @@ export default function Carts() {
             </ul>
           )}
         </section>
-
       </main>
     </>
   )

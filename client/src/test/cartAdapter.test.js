@@ -38,7 +38,16 @@ describe('cartItemFromApi', () => {
 })
 
 describe('cartFromApi', () => {
-  const base = { id: 1, status: 'in_progress', customerId: 4, customer: null, createdAt: 'x', buyers, items: [item()], transaction: null }
+  const base = {
+    id: 1,
+    status: 'in_progress',
+    customerId: 4,
+    customer: null,
+    createdAt: 'x',
+    buyers,
+    items: [item()],
+    transaction: null,
+  }
 
   it('derives buyer ids from the buyer objects', () => {
     expect(cartFromApi(base).buyerIds).toEqual([2, 3])

@@ -211,9 +211,8 @@ export default function NewCart() {
             <fieldset className="fieldset">
               <legend>Buyers</legend>
               <p className="muted fieldset-hint">
-                Staff credited with this buy. More than one can work a single cart. You are
-                added automatically, and anyone on the cart can hand it off later from the
-                cart page.
+                Staff credited with this buy. More than one can work a single cart. You are added
+                automatically, and anyone on the cart can hand it off later from the cart page.
               </p>
               <div className="check-list">
                 {assignable.map((person) => (
@@ -247,7 +246,6 @@ export default function NewCart() {
             </button>
           </form>
         </section>
-
       </main>
     </>
   )

@@ -242,7 +242,9 @@ export function useCart(cartId) {
         // offer follows -- but only if it was still sitting at the old
         // suggestion. A hand-typed offer is a negotiated number and survives.
         if (patch.offerPrice === undefined && (patch.condition || patch.printing)) {
-          const nextCard = item.printings.find((p) => p.printing === (patch.printing ?? item.printing)) ?? item.card
+          const nextCard =
+            item.printings.find((p) => p.printing === (patch.printing ?? item.printing)) ??
+            item.card
           const was = suggestedOffer(item.card, item.condition)
           const next = suggestedOffer(nextCard, patch.condition ?? item.condition)
           if (was != null && item.offerPrice === was && next != null) body.offerPrice = next
@@ -388,34 +390,31 @@ export function useCart(cartId) {
     [cartId, flushPending, run],
   )
 
-  const undoPrice = useCallback(
-    () => {
-      flushPending()
-      return run(async () => {
-        const previous = history.current[history.current.length - 1]
-        if (!previous) return
+  const undoPrice = useCallback(() => {
+    flushPending()
+    return run(async () => {
+      const previous = history.current[history.current.length - 1]
+      if (!previous) return
 
-        // Lines that are gone (or were merged away) since the snapshot have
-        // nothing to restore; lines added since have no entry and stay as is.
-        const now = new Map(cartRef.current.items.map((item) => [item.id, item]))
-        const changes = previous.items.filter((old) => {
-          const item = now.get(old.id)
-          return (
-            item &&
-            (item.printing !== old.printing ||
-              item.condition !== old.condition ||
-              item.offerPrice !== old.offerPrice)
-          )
-        })
-
-        if (changes.length > 0) {
-          await api(`/carts/${cartId}/items`, { method: 'PATCH', body: { items: changes } })
-        }
-        dropHistory()
+      // Lines that are gone (or were merged away) since the snapshot have
+      // nothing to restore; lines added since have no entry and stay as is.
+      const now = new Map(cartRef.current.items.map((item) => [item.id, item]))
+      const changes = previous.items.filter((old) => {
+        const item = now.get(old.id)
+        return (
+          item &&
+          (item.printing !== old.printing ||
+            item.condition !== old.condition ||
+            item.offerPrice !== old.offerPrice)
+        )
       })
-    },
-    [cartId, flushPending, run],
-  )
+
+      if (changes.length > 0) {
+        await api(`/carts/${cartId}/items`, { method: 'PATCH', body: { items: changes } })
+      }
+      dropHistory()
+    })
+  }, [cartId, flushPending, run])
 
   return {
     cart: displayed,

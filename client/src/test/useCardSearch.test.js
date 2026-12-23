@@ -24,7 +24,9 @@ describe('useCardSearch', () => {
 
   it('waits for typing to stop and sends one request', async () => {
     fetchMock.mockResolvedValue(respond(200, { data: [ahri], pagination: { total: 1 } }))
-    const { result, rerender } = renderHook(({ q }) => useCardSearch(q), { initialProps: { q: 'a' } })
+    const { result, rerender } = renderHook(({ q }) => useCardSearch(q), {
+      initialProps: { q: 'a' },
+    })
     rerender({ q: 'ah' })
     rerender({ q: 'ahri' })
 

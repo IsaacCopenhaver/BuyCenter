@@ -6,19 +6,68 @@ import { vi } from 'vitest'
 // the server's merge rules, so a test sees ids and quantities move the way
 // they do in production.
 
-export const TEST_USER = { id: 2, firstName: 'Bryan', lastName: 'Kennedy', email: 'bryan@laytongaming.com' }
+export const TEST_USER = {
+  id: 2,
+  firstName: 'Bryan',
+  lastName: 'Kennedy',
+  email: 'bryan@laytongaming.com',
+}
 const OTHER_USER = { id: 3, firstName: 'Priya', lastName: 'Shah', email: 'priya@laytongaming.com' }
 
 const SET = { id: 24698, name: 'Vendetta', Game: { id: 89, name: 'Riftbound' } }
 
 export const CARDS = [
-  { shopifyProductId: '111', name: 'Charizard', collectorNumber: '4/102', rarity: 'Rare', setId: 24698, tcgProductId: 1, buyPrice: null, marketPrice: { Normal: { market: 400 }, Foil: { market: 600 } }, CardSet: SET },
-  { shopifyProductId: '222', name: 'Pikachu', collectorNumber: '58/102', rarity: 'Common', setId: 24698, tcgProductId: 2, buyPrice: null, marketPrice: { Normal: { market: 18 } }, CardSet: SET },
-  { shopifyProductId: '333', name: 'Haywire Mite', collectorNumber: '9/102', rarity: 'Common', setId: 24698, tcgProductId: 3, buyPrice: null, marketPrice: { Normal: { market: 2.5 } }, CardSet: SET },
+  {
+    shopifyProductId: '111',
+    name: 'Charizard',
+    collectorNumber: '4/102',
+    rarity: 'Rare',
+    setId: 24698,
+    tcgProductId: 1,
+    buyPrice: null,
+    marketPrice: { Normal: { market: 400 }, Foil: { market: 600 } },
+    CardSet: SET,
+  },
+  {
+    shopifyProductId: '222',
+    name: 'Pikachu',
+    collectorNumber: '58/102',
+    rarity: 'Common',
+    setId: 24698,
+    tcgProductId: 2,
+    buyPrice: null,
+    marketPrice: { Normal: { market: 18 } },
+    CardSet: SET,
+  },
+  {
+    shopifyProductId: '333',
+    name: 'Haywire Mite',
+    collectorNumber: '9/102',
+    rarity: 'Common',
+    setId: 24698,
+    tcgProductId: 3,
+    buyPrice: null,
+    marketPrice: { Normal: { market: 2.5 } },
+    CardSet: SET,
+  },
 ]
 
-const DANA = { id: 1, shopifyCustomerId: null, firstName: 'Dana', lastName: 'Whitfield', phoneNumber: '+15550142', email: 'dana@example.com' }
-const MARCUS = { id: 2, shopifyCustomerId: null, firstName: 'Marcus', lastName: 'Reyes', phoneNumber: null, email: 'm.reyes@example.com' }
+const DANA = {
+  id: 1,
+  shopifyCustomerId: null,
+  firstName: 'Dana',
+  lastName: 'Whitfield',
+  phoneNumber: '+15550142',
+  email: 'dana@example.com',
+}
+const MARCUS = {
+  id: 2,
+  shopifyCustomerId: null,
+  firstName: 'Marcus',
+  lastName: 'Reyes',
+  phoneNumber: null,
+  email: 'm.reyes@example.com',
+}
 
 function seed() {
   return {
@@ -37,8 +86,22 @@ function seed() {
         transaction: null,
         // Charizard $200 + four Pikachu at $9 = $236.
         items: [
-          { id: 1, cardId: '111', printing: 'Normal', condition: 'NM', quantity: 1, offerPrice: '200.00' },
-          { id: 2, cardId: '222', printing: 'Normal', condition: 'NM', quantity: 4, offerPrice: '9.00' },
+          {
+            id: 1,
+            cardId: '111',
+            printing: 'Normal',
+            condition: 'NM',
+            quantity: 1,
+            offerPrice: '200.00',
+          },
+          {
+            id: 2,
+            cardId: '222',
+            printing: 'Normal',
+            condition: 'NM',
+            quantity: 4,
+            offerPrice: '9.00',
+          },
         ],
       },
       {
@@ -47,7 +110,16 @@ function seed() {
         customerId: 2,
         createdAt: '2026-11-20T15:00:00.000Z',
         buyerIds: [3],
-        items: [{ id: 5, cardId: '222', printing: 'Normal', condition: 'NM', quantity: 2, offerPrice: '9.00' }],
+        items: [
+          {
+            id: 5,
+            cardId: '222',
+            printing: 'Normal',
+            condition: 'NM',
+            quantity: 2,
+            offerPrice: '9.00',
+          },
+        ],
         transaction: {
           id: 1,
           totalPrice: '18.00',
@@ -88,7 +160,10 @@ export function installCartApi({ me = TEST_USER, failWith, writeDelayMs = 0 } = 
     createdAt: cart.createdAt,
     buyers: cart.buyerIds.map(person),
     items: cart.items.map(itemJson),
-    transaction: cart.transaction && { ...cart.transaction, completedBy: person(cart.transaction.completedById) },
+    transaction: cart.transaction && {
+      ...cart.transaction,
+      completedBy: person(cart.transaction.completedById),
+    },
   })
 
   const summary = (cart) => {
@@ -116,7 +191,8 @@ export function installCartApi({ me = TEST_USER, failWith, writeDelayMs = 0 } = 
     if (failWith?.(method, path)) return fail(500, 'Something broke')
 
     if (path === '/api/auth/me') return me ? json(me) : new Response(null, { status: 401 })
-    if (path === '/api/users') return json({ data: db.users, pagination: { total: db.users.length } })
+    if (path === '/api/users')
+      return json({ data: db.users, pagination: { total: db.users.length } })
     if (path === '/api/games') return json({ data: [{ id: 89, name: 'Riftbound' }] })
     if (path === '/api/sets') return json({ data: [{ id: 24698, name: 'Vendetta', gameId: 89 }] })
 
@@ -133,7 +209,13 @@ export function installCartApi({ me = TEST_USER, failWith, writeDelayMs = 0 } = 
       if (db.customers.some((c) => c.email && c.email === body.email)) {
         return fail(409, 'Customer 1 already has this email')
       }
-      const customer = { id: db.customers.length + 1, shopifyCustomerId: null, phoneNumber: null, email: null, ...body }
+      const customer = {
+        id: db.customers.length + 1,
+        shopifyCustomerId: null,
+        phoneNumber: null,
+        email: null,
+        ...body,
+      }
       db.customers.push(customer)
       return json({ customer }, 201)
     }
@@ -142,7 +224,9 @@ export function installCartApi({ me = TEST_USER, failWith, writeDelayMs = 0 } = 
       const status = query.get('status')
       const buyerId = Number(query.get('buyerId'))
       const data = db.carts
-        .filter((c) => (!status || c.status === status) && (!buyerId || c.buyerIds.includes(buyerId)))
+        .filter(
+          (c) => (!status || c.status === status) && (!buyerId || c.buyerIds.includes(buyerId)),
+        )
         .map(summary)
       return json({ data, pagination: { total: data.length } })
     }
@@ -170,7 +254,8 @@ export function installCartApi({ me = TEST_USER, failWith, writeDelayMs = 0 } = 
 
     if (!part && method === 'GET') return json({ cart: detail(cart) })
     if (!part && method === 'DELETE') {
-      if (cart.status !== 'in_progress') return fail(409, `Cart ${cart.id} is ${cart.status} and can't be changed`)
+      if (cart.status !== 'in_progress')
+        return fail(409, `Cart ${cart.id} is ${cart.status} and can't be changed`)
       db.carts = db.carts.filter((c) => c !== cart)
       return new Response(null, { status: 204 })
     }
@@ -184,11 +269,21 @@ export function installCartApi({ me = TEST_USER, failWith, writeDelayMs = 0 } = 
     // completed, and stores the figures exactly as sent -- no recalculation.
     if (part === 'transaction' && method === 'POST') {
       const fields = ['totalPrice', 'bankTransferAmount', 'storeCreditAmount', 'payoutAmount']
-      const valid = (v) => typeof v === 'number' && v >= 0 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6
-      if (Object.keys(body).some((k) => !fields.includes(k)) || !fields.every((f) => valid(body[f]))) {
-        return fail(400, 'totalPrice, bankTransferAmount, storeCreditAmount, payoutAmount are required, non-negative numbers with at most 2 decimals')
+      const valid = (v) =>
+        typeof v === 'number' && v >= 0 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6
+      if (
+        Object.keys(body).some((k) => !fields.includes(k)) ||
+        !fields.every((f) => valid(body[f]))
+      ) {
+        return fail(
+          400,
+          'totalPrice, bankTransferAmount, storeCreditAmount, payoutAmount are required, non-negative numbers with at most 2 decimals',
+        )
       }
-      if (cents(body.bankTransferAmount) + cents(body.storeCreditAmount) !== cents(body.totalPrice)) {
+      if (
+        cents(body.bankTransferAmount) + cents(body.storeCreditAmount) !==
+        cents(body.totalPrice)
+      ) {
         return fail(400, 'bankTransferAmount and storeCreditAmount must add up to totalPrice')
       }
       if (cart.customerId === null) return fail(409, 'Cart needs a customer before checkout')
@@ -242,7 +337,11 @@ export function installCartApi({ me = TEST_USER, failWith, writeDelayMs = 0 } = 
         const item = cart.items.find((i) => i.id === change.id)
         if (!item) return fail(404, 'One or more items were not found')
         const { id, ...values } = change
-        Object.assign(item, values, 'offerPrice' in values ? { offerPrice: money(values.offerPrice) } : {})
+        Object.assign(
+          item,
+          values,
+          'offerPrice' in values ? { offerPrice: money(values.offerPrice) } : {},
+        )
       }
       return new Response(null, { status: 204 })
     }

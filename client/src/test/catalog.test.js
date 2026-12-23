@@ -71,7 +71,7 @@ describe('price grid', () => {
     expect(priceGrid(normal).rows).toHaveLength(1)
   })
 
-  it('carries each printing\'s own buy price', () => {
+  it("carries each printing's own buy price", () => {
     const { rows } = priceGrid(normal, [normal, foil])
     expect(rows[0].cells[0].price).toBe(1.5)
     expect(rows[1].cells[0].price).toBeNull()

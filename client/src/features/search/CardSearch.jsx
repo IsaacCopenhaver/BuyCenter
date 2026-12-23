@@ -39,7 +39,12 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
     [gameId, sets],
   )
 
-  const { groups: results, total, loading, error } = useCardSearch(query, {
+  const {
+    groups: results,
+    total,
+    loading,
+    error,
+  } = useCardSearch(query, {
     limit: LIMIT,
     gameId,
     setId,

@@ -42,7 +42,12 @@ const CARDS = [
 ]
 
 const LOOKUPS = {
-  '/api/games': { data: [{ id: 3, name: 'Lorcana' }, { id: 89, name: 'Riftbound' }] },
+  '/api/games': {
+    data: [
+      { id: 3, name: 'Lorcana' },
+      { id: 89, name: 'Riftbound' },
+    ],
+  },
   '/api/sets': {
     data: [
       { id: 500, name: 'The First Chapter', gameId: 3 },
@@ -62,7 +67,11 @@ function stubApi(override) {
     }
     const q = (new URL(url, 'http://x').searchParams.get('q') ?? '').toLowerCase()
     const data = CARDS.filter((c) => c.name.toLowerCase().includes(q))
-    return { ok: true, status: 200, json: async () => ({ data, pagination: { total: data.length } }) }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ data, pagination: { total: data.length } }),
+    }
   })
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
@@ -105,10 +114,11 @@ describe('search results', () => {
     const { user, input } = setup()
     await find(user, input, 'charizard', 'Charizard')
     const picker = screen.getByLabelText(/printing of charizard/i)
-    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Normal',
-      'Foil',
-    ])
+    expect(
+      within(picker)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Normal', 'Foil'])
   })
 
   it('shows the market price of the selected printing, Near Mint only', async () => {
@@ -294,7 +304,9 @@ describe('the printing x condition grid', () => {
     const onAdd = vi.fn()
     const { user, input } = setup({ onAdd })
     await find(user, input, 'haywire', 'Haywire Mite')
-    await user.click(screen.getByRole('button', { name: /show stock and prices for haywire mite/i }))
+    await user.click(
+      screen.getByRole('button', { name: /show stock and prices for haywire mite/i }),
+    )
     await user.click(
       screen.getByRole('button', { name: /add 1 — haywire mite, normal, lightly played/i }),
     )
@@ -309,7 +321,9 @@ describe('the price grid for a card with no stored buy price', () => {
   async function openGrid(onAdd, text = 'charizard', name = 'Charizard') {
     const { user, input } = setup({ onAdd })
     await find(user, input, text, name)
-    await user.click(screen.getByRole('button', { name: new RegExp(`show stock and prices for ${text}`, 'i') }))
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(`show stock and prices for ${text}`, 'i') }),
+    )
     return user
   }
 
@@ -317,10 +331,22 @@ describe('the price grid for a card with no stored buy price', () => {
     await openGrid(vi.fn())
     const table = screen.getByRole('table')
     // Half of each printing's Near Mint market price.
-    expect(within(table).getByRole('button', { name: /charizard, normal, near mint: \$130\.00 suggested/i })).toBeInTheDocument()
-    expect(within(table).getByRole('button', { name: /charizard, foil, near mint: \$2,400\.00 suggested/i })).toBeInTheDocument()
+    expect(
+      within(table).getByRole('button', {
+        name: /charizard, normal, near mint: \$130\.00 suggested/i,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      within(table).getByRole('button', {
+        name: /charizard, foil, near mint: \$2,400\.00 suggested/i,
+      }),
+    ).toBeInTheDocument()
     // $0 everywhere else.
-    expect(within(table).getByRole('button', { name: /charizard, normal, lightly played: \$0\.00 suggested/i })).toBeInTheDocument()
+    expect(
+      within(table).getByRole('button', {
+        name: /charizard, normal, lightly played: \$0\.00 suggested/i,
+      }),
+    ).toBeInTheDocument()
     expect(within(table).queryByText('—')).not.toBeInTheDocument()
     expect(table.querySelectorAll('.grid-price.is-suggested')).toHaveLength(10)
   })
@@ -337,10 +363,16 @@ describe('the price grid for a card with no stored buy price', () => {
 
   it('leaves a stored buy price unmarked', async () => {
     await openGrid(vi.fn(), 'haywire', 'Haywire Mite')
-    const stored = screen.getByRole('button', { name: /haywire mite, normal, near mint: \$3\.10$/i })
+    const stored = screen.getByRole('button', {
+      name: /haywire mite, normal, near mint: \$3\.10$/i,
+    })
     expect(stored.querySelector('.grid-price')).not.toHaveClass('is-suggested')
     // MP is stored; HP and DMG have no stored price, so they fall back to $0.
-    expect(screen.getByRole('button', { name: /haywire mite, normal, heavily played: \$0\.00 suggested/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: /haywire mite, normal, heavily played: \$0\.00 suggested/i,
+      }),
+    ).toBeInTheDocument()
   })
 
   it('shows a dash, not a button, where there is nothing to suggest', async () => {
@@ -350,12 +382,16 @@ describe('the price grid for a card with no stored buy price', () => {
     expect(nm.tagName).toBe('SPAN')
     expect(within(table).queryByRole('button', { name: /near mint/i })).not.toBeInTheDocument()
     // Other conditions still default to $0.
-    expect(within(table).getByRole('button', { name: /lightly played: \$0\.00 suggested/i })).toBeInTheDocument()
+    expect(
+      within(table).getByRole('button', { name: /lightly played: \$0\.00 suggested/i }),
+    ).toBeInTheDocument()
   })
 
   it('says what italics mean', async () => {
     await openGrid(vi.fn())
-    expect(screen.getByRole('table').querySelector('caption')).toHaveTextContent(/italic prices are suggested offers/i)
+    expect(screen.getByRole('table').querySelector('caption')).toHaveTextContent(
+      /italic prices are suggested offers/i,
+    )
   })
 })
 
@@ -444,10 +480,11 @@ describe('the filters and the request', () => {
     const [game, set] = screen.getAllByRole('combobox')
 
     await user.selectOptions(game, '89')
-    expect(within(set).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'All sets',
-      'Vendetta',
-    ])
+    expect(
+      within(set)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['All sets', 'Vendetta'])
   })
 
   it('sends the chosen game and set with the search', async () => {
@@ -474,7 +511,10 @@ describe('the filters and the request', () => {
     const type = screen.getByLabelText('Type')
     expect(type).toBeDisabled()
     expect(type).toHaveValue('raw')
-    expect(type).toHaveAttribute('title', expect.stringMatching(/graded cards aren't supported yet/i))
+    expect(type).toHaveAttribute(
+      'title',
+      expect.stringMatching(/graded cards aren't supported yet/i),
+    )
     await user.click(type)
     expect(fetchMock.mock.calls.length).toBe(before)
     expect(rows()).toHaveLength(1)

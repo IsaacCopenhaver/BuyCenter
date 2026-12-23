@@ -1,4 +1,9 @@
-import { DEFAULT_OFFER_RATE, offerFor, startingOffer, suggestedOffer } from '@/shared/data/offers.js'
+import {
+  DEFAULT_OFFER_RATE,
+  offerFor,
+  startingOffer,
+  suggestedOffer,
+} from '@/shared/data/offers.js'
 import { groupFromApiCard } from '@/shared/data/cardAdapter.js'
 
 const apiCard = (overrides = {}) => ({
@@ -19,7 +24,12 @@ describe('suggestedOffer', () => {
   })
 
   it('rounds to a whole cent', () => {
-    expect(suggestedOffer(printing(apiCard({ marketPrice: { Normal: { market: 3.33 } } }), 'Normal'), 'NM')).toBe(1.67)
+    expect(
+      suggestedOffer(
+        printing(apiCard({ marketPrice: { Normal: { market: 3.33 } } }), 'Normal'),
+        'NM',
+      ),
+    ).toBe(1.67)
   })
 
   it('defaults every other condition to $0 when there is no buyPrice', () => {

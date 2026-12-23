@@ -26,7 +26,12 @@ export function useCardSearch(query, { enabled = true, limit = 25, gameId = '', 
       try {
         const { data, pagination } = await api('/cards', { query: { q, limit, gameId, setId } })
         if (!ignore) {
-          setState({ groups: data.map(groupFromApiCard), total: pagination.total, loading: false, error: null })
+          setState({
+            groups: data.map(groupFromApiCard),
+            total: pagination.total,
+            loading: false,
+            error: null,
+          })
         }
       } catch (error) {
         if (!ignore) setState({ ...IDLE, error: error.message })
