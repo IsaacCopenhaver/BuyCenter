@@ -5,9 +5,8 @@
 //
 //  sellPrice, buyPrice, and marketPrice are bare JSONB columns. The
 //  assumption is a map keyed by condition code, because a raw card's buy
-//  price genuinely differs by condition (market price only has Near Mint, per
-//  Isaac). A graded card has exactly one price, stored under the GRADED key.
-//  `priceFor` is the only place that assumption lives.
+//  price differs by condition. A graded card has exactly one price, stored
+//  under the GRADED key. `priceFor` is the only place that assumption lives.
 
 // Order matters: this is the order the condition picker lists them in, best
 // first. GRADED is not a user-selectable condition -- it's the key a graded
@@ -22,9 +21,8 @@ export const CONDITIONS = [
 
 export const GRADED = 'GRADED'
 
-// Graded cards are not served by the API yet (roadmap 5.5/5.7), so nothing
-// the adapter produces is graded today. The graded branches in the UI wait
-// for that work.
+// Graded cards are not served by the API yet, so nothing the adapter produces
+// is graded today. The graded branches in the UI wait for that work.
 export function isGraded(card) {
   return card.gradingId != null
 }

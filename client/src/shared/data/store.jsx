@@ -19,9 +19,9 @@ const DataContext = createContext(null)
 export const IN_PROGRESS = 'in_progress'
 export const COMPLETED = 'completed'
 
-// The two ways a buy can be paid, and the only two there will be (confirmed
-// with Isaac). A buy can use both at once. `value` keys the allocation
-// object on this side; `field` is the matching column on a transaction.
+// Supported payment methods. A buy can be paid by bank transfer, store credit,
+// or a split of both. `value` keys the allocation object on the client;
+// `field` is the matching amount column on a transaction.
 export const PAYMENT_TYPES = [
   { value: 'bank_transfer', label: 'Bank transfer', field: 'bankTransferAmount' },
   { value: 'store_credit', label: 'Store credit', field: 'storeCreditAmount' },
@@ -249,9 +249,8 @@ export const STORE_CREDIT_BONUS = 0.15
  * credit becomes $69 of credit. This is the one place the payout is worked
  * out: the page shows it and sends it, and the server stores what it is sent.
  *
- * Sums are in whole cents. The credit value is deliberately rounded the way
- * the original code did it (the credit times 1.15 in floating point, then to
- * the cent), so results are unchanged. That rounds a half cent inconsistently
+ * Sums are in whole cents. The credit value is the credit times 1.15 in
+ * floating point, rounded to the cent. That rounds a half cent inconsistently
  * ($42.50 of credit gives a $6.37 bonus, not $6.38); see "Known gaps" in the
  * README.
  */

@@ -12,8 +12,8 @@ import './BuyerPicker.css'
 /**
  * Start a cart.
  *
- * server/models/Cart.js makes customerId NOT NULL, so a customer is required
- * before a cart can exist -- it is not something to fill in later. Buyers go
+ * The form requires a customer even though the API allows a cart without one,
+ * because the cart page has no way to set a customer afterwards. Buyers go
  * through the cart_buyers join (User.belongsToMany(Cart)), so a cart can have
  * several, and the person starting it is pre-assigned because they are almost
  * always one of them.

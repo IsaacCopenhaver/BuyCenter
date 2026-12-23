@@ -1,8 +1,8 @@
 import { priceFor } from './catalog.js'
 
-// Isaac (Dec 17): when a card has no buyPrice, the default offer is half the
-// market price. The market price only exists for Near Mint (Dec 17), and
-// Isaac's follow-up answer: every other condition defaults to $0.
+// Default offers, used when a card has no stored buyPrice: 50% of the Near Mint
+// market price, and $0 for every other condition (market price only exists
+// for Near Mint).
 export const DEFAULT_OFFER_RATE = 0.5
 const NEAR_MINT = 'NM'
 
@@ -10,8 +10,8 @@ const NEAR_MINT = 'NM'
  * The offer a card is suggested at for a condition, or null when there is
  * nothing to suggest.
  *
- * A stored buyPrice wins -- but a buyPrice of 0 is the same as none at all
- * ("uninitialized", per Isaac), so it falls through to the defaults:
+ * A stored buyPrice wins, but a buyPrice of 0 means "not set" and falls
+ * through to the defaults:
  *
  *  - Near Mint: half the market price (null if the card has no market price).
  *  - Every other condition: $0.

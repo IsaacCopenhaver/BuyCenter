@@ -133,10 +133,8 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
             </select>
           </label>
 
-          {/* Disabled until graded cards are supported (roadmap 5.5/5.7): the API
-              serves raw cards only, so "Raw only" is what a search returns and
-              choosing another type would change nothing. The options stay so
-              enabling it later is removing `disabled` and sending the value. */}
+          {/* Disabled until graded cards are supported: the API serves raw cards
+              only, so another choice would change nothing. */}
           <label>
             <span className="muted">Type</span>
             <select

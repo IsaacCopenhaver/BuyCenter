@@ -5,8 +5,8 @@ import { groupFromApiCard } from '@/shared/data/cardAdapter.js'
 const DEBOUNCE_MS = 300
 const IDLE = { groups: [], total: 0, loading: false, error: null }
 
-// Debounced GET /api/cards, returning groups shaped like searchResults()
-// so CardSearch can render either source.
+// Debounced GET /api/cards, returning one search-result group per card (see
+// groupFromApiCard) for CardSearch to render.
 export function useCardSearch(query, { enabled = true, limit = 25, gameId = '', setId = '' } = {}) {
   const [state, setState] = useState(IDLE)
   const q = query.trim()
