@@ -23,7 +23,8 @@ BuyCenter/
 │       │   └── carts/      CartsPage, NewCartPage, CartPage, CartLine
 │       ├── shared/
 │       │   ├── ui/         AppBar, CardImage, NumberField, Panel, Badge
-│       │   └── data/       catalog.js, store.jsx  -- see "Dummy data (dashboard only)"
+│       │   └── data/       api.js (every /api call), card and cart adapters, offers.js,
+│       │                   catalog.js, store.jsx -- see "Dummy data (dashboard only)"
 │       ├── styles/         tokens, base, layout, utilities
 │       └── test/           vitest suites + render helpers
 └── server/
@@ -31,10 +32,11 @@ BuyCenter/
     ├── routes/
     │   ├── index.js          # API barrel -- mount each resource router here
     │   ├── auth.js           # /api/auth/{login,me,logout}
-    │   └── cards.js          # /api/cards
+    │   └── cards.js, games.js, sets.js, carts.js, customers.js, users.js
     ├── controllers/          # request handlers + data access
-    │   ├── authController.js
-    │   └── cardController.js
+    │   ├── authController.js, userController.js, customerController.js
+    │   ├── cardController.js, catalogController.js   # cards; games and sets lookups
+    │   └── cartController.js, cartItemController.js, checkoutController.js
     ├── middleware/
     │   └── requireAuth.js    # 401s anything without a session
     ├── config/passport.js    # local strategy, serialize/deserialize
@@ -105,19 +107,19 @@ Postgres like DigitalOcean Managed Databases but will fail against a stock
 local Postgres, since that ships with SSL off. Point `DATABASE_URL` at a hosted
 database, or make that option conditional.
 
-There are no migrations. `sequelize.sync({ alter: true })` only runs when
-`DB_SYNC=true`, because `DATABASE_URL` points at a shared database. Schema
-changes to the shared dev database are applied by hand and listed in each PR's
-migration notes; the model files remain the source of truth for the schema.
-The SQL for each change, with its rollback and deployment order, is in
-[`server/db/manual/`](server/db/manual/README.md).
+There is no migration framework. `sequelize.sync({ alter: true })` only runs
+when `DB_SYNC=true`, because `DATABASE_URL` points at a shared database.
+Schema changes are plain SQL scripts, run once by hand, and the model files
+remain the source of truth for the columns. The scripts, with their rollback
+and deployment order, are in [`server/db/manual/`](server/db/manual/README.md). Database CHECK constraints
+live only in those scripts, not in the models, so `sync` never creates them
+(see "Creating the schema with sync" there).
 
 ### The shape of a buy
 
 ```
 Customer ──< Cart ──< CartItem >── Card >── CardSet >── Game
-               │                     │
-               │                     └── Grading   (graded cards only)
+               │
                ├──< cart_buyers >── User           (staff credited with the buy)
                └──1 BuyTransaction                 (written at checkout)
 ```
@@ -132,10 +134,11 @@ Two details that shape the UI more than they look like they should:
 - **A cart has many buyers.** `User.belongsToMany(Cart)` through `cart_buyers`,
   so more than one staff member can work a single buy and all of them are
   credited. Buyer assignment is a checkbox list, never a dropdown.
-- **A card is raw or graded, never both.** `Card` validates that exactly one of
-  `tcgProductId` and `gradingId` is set. Raw cards have a condition and can
-  stack; a graded card is one slab with one cert number, so its quantity is
-  always 1 and its "condition" is its grade.
+- **Only raw cards are supported today.** `CartItem` has a `grade` column, but
+  the cart API answers 400 to any item with a grade, and `Card` has no grading
+  data. When graded cards arrive, a graded line will be one slab (quantity 1)
+  whose "condition" is its grade; the graded branches in the UI wait for that.
+  Until then the search's Type filter is disabled.
 
 Checkout writes a **BuyTransaction** against the cart -- one per cart, enforced
 by a unique `cartId` -- recording how the buy was paid and by whom:
@@ -333,13 +336,13 @@ The counter workflow the cart page is built around, in the order it happens:
    `POST /api/customers`.
    Assign the staff working it; the person starting it is pre-assigned.
 2. **Find each card.** Search is by card name (`GET /api/cards?q=`), narrowed
-   by game and set. Rows carry a thumbnail (hover or focus it for a readable
-   scan), the market price, and the buy price.
+   by game and set. The Type filter is shown but disabled until graded cards
+   are supported. Rows carry a thumbnail (hover or focus it for a readable
+   scan), the market price (Near Mint only), and the buy price.
 3. **Add it.** One search result per card, with **printing** and
    **condition** pickers plus a quantity, so a playset goes in as one
-   action. The catalog stores each printing as its own row, but a search for
-   "charizard" returning near-identical lines reads badly -- so the card
-   adapter groups them into one result and the picker chooses between them.
+   action. A card's printings are the keys of its pricing data (see
+   "Printings" below), and the picker chooses between them.
    Add with the button or a double-click anywhere on the row.
 
    The **All prices** grid is printings down and conditions across. Clicking a
@@ -419,14 +422,21 @@ formatters; `catalog.js` holds the card helpers (`priceFor`, `money`,
 Shapes the models do not pin down, which the client assumes:
 
 - **Prices.** `sellPrice`, `buyPrice`, and `marketPrice` are bare JSONB
-  columns. The client reads `buyPrice` as a map keyed by condition code and
-  `marketPrice` as Near Mint only, with graded cards storing their single price
-  under `GRADED`. `priceFor()` in `catalog.js` is the only place that
-  assumption lives. Every card's `buyPrice` is currently empty, so offers come
-  from the default rule (see "Suggested offers versus stored buy prices").
-- **Printings.** `Card` has no `printing` column. Each printing is a separate
-  card row sharing a set, name and collector number; the card adapter groups
-  them behind one search result.
+  columns. `buyPrice` is read as `buyPrice[printing][condition]` and is not
+  populated yet. `marketPrice` is `marketPrice[printing] = { market, low }`:
+  one number per printing, not per condition, and the adapter reads `market`
+  as the **Near Mint** price. `priceFor()` in `catalog.js` is the only place
+  the per-condition lookup lives. While `buyPrice` is empty, offers come from
+  the default rule (see "Suggested offers versus stored buy prices").
+- **Printings.** `Card` (a Shopify product) has no `printing` column. A card's
+  printings are the keys of its `marketPrice` JSONB -- `{ "Foil": { "market",
+  "low" } }` -- which CardPopulation copies from the product's `custom.pricing`
+  metafield, so the names (`Foil`, `Normal`) come from the pricing data. The
+  card adapter turns each key into one printing of a single search result.
+  `CartItem` is different: it **does** have a `printing` column, where a cart
+  line stores the printing it was added at, by name. A card whose `marketPrice`
+  is `{}` has no printing data; the adapter shows it as `Normal`, an unverified
+  placeholder.
 - **On-hand counts.** No stock column exists anywhere (real counts belong to
   Shopify inventory), so the grid shows none.
 
@@ -438,11 +448,6 @@ model already carries -- so no image column is needed:
 ```
 https://tcgplayer-cdn.tcgplayer.com/product/{tcgProductId}_in_1000x1000.jpg
 ```
-
-A graded card has no `tcgProductId` of its own (the model makes it carry a
-`gradingId` instead), so `tcgProductIdFor()` borrows the id of the raw row
-with the same set, name, collector number, and printing -- the card inside
-the slab is an ordinary TCGPlayer product.
 
 `CardImage` falls back to a generated SVG placeholder when a scan fails to
 load: a card with no `tcgProductId`, an id the CDN doesn't know, or the CDN
@@ -456,7 +461,7 @@ a 1000px image down to 34px.
 
 Sign-in is real: `POST /api/auth/login` runs the Passport local strategy
 against Postgres (bcrypt-compared), and the session rides in a cookie.
-`client/src/auth/AuthContext.jsx` is the only file that talks to the auth
+`client/src/features/auth/AuthContext.jsx` is the only file that talks to the auth
 endpoints -- it calls `GET /api/auth/me` on load, `POST /api/auth/login`, and
 `POST /api/auth/logout`. Nothing else in the client reads auth state directly.
 
@@ -496,23 +501,26 @@ anonymous caller if someone deliberately moves it above the guard.
   column on every run (the shared dev database has 61 on `users` and 47 on
   `customers`). Create production tables once, or adopt migrations, before
   deploying.
-- **`Card` has no `printing` column.** The client can switch a line between
-  printings, but the server model cannot store which one, and `CartItem`
-  records only `cardId` -- so that choice has nowhere to land until `Card`
-  gains the column and the catalog mirror populates it.
+- **Printings come from pricing data, and some cards have none.** `Card` has
+  no `printing` column (a cart line does: `CartItem.printing`). A card's
+  printings are the keys of its `marketPrice`, so a card whose `marketPrice`
+  is `{}` has no printing information, and the app lists it as `Normal` and
+  offers $0. Whether that is the right placeholder is open; see
+  "Printings" above.
+- **Sync can't build the whole schema.** `sequelize.sync` does not create the
+  `transactions` CHECK constraints and cannot migrate an existing database to
+  the split-payment columns; see
+  [`server/db/manual/`](server/db/manual/README.md).
 - **Half-cent bonuses round inconsistently.** The bonus is the credit times
   1.15 in floating point, rounded to the cent. When it lands on exactly half a
   cent it rounds up or down depending on float noise: $42.50 of credit gives a
   $6.37 bonus, while $0.10 gives $0.02 (both are half a cent; about 2.4% of
   credit amounts are affected, by one cent). This is the original behavior and
   is unchanged. Rounding half up consistently would be a small change in
-  `payoutFor()`, but it is a business decision to make with Isaac. The one
-  legacy transaction (cart 20) shows a $6.38 bonus for $42.50 of credit, which
-  the current formula would not produce.
+  `payoutFor()`, but it is a business decision.
 - **A transaction's total is not tied to the cart's items, by design.** The
   frontend's negotiated total is final, so nothing compares it with the saved
-  lines. The legacy row for cart 20 (total 42.50, items adding up to 116.04)
-  is an example; see [`server/db/manual/`](server/db/manual/README.md).
+  lines.
 - **No Shopify customer sync yet.** Customers created in BuyCenter have
   `shopifyCustomerId: null` until a sync creates them in Shopify, and
   customers created in Shopify do not reach BuyCenter yet.

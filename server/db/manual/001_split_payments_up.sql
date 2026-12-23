@@ -9,9 +9,9 @@
 -- about the payout or the bonus, and never compares a total with the cart's
 -- items.
 --
--- Run it by hand against the shared database (psql or pgAdmin), AFTER reading
--- "Migration notes" in the README for the deployment order. Do not run it
--- twice: the second run fails on the first ADD COLUMN and changes nothing.
+-- Run it by hand (psql or pgAdmin) AFTER reading server/db/manual/README.md
+-- for the deployment order. Do not run it twice: the second run fails on the
+-- first ADD COLUMN and changes nothing.
 --
 -- Everything below is one transaction. If any step fails, nothing is applied.
 --

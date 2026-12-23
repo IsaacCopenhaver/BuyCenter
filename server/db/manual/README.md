@@ -1,10 +1,11 @@
 # Manual schema changes
 
-There is no migration runner. `sequelize.sync({ alter: true })` only runs with
-`DB_SYNC=true`, and the dev database is shared, so schema changes are plain SQL
-files in this folder that a person runs once, by hand (psql or pgAdmin). The
-model files in `server/models/` stay the source of truth for what the schema
-should look like; these scripts get an existing database there.
+This project uses manual SQL migrations rather than a migration framework.
+`sequelize.sync({ alter: true })` only runs with `DB_SYNC=true`, and the dev
+database is shared, so schema changes are plain SQL files in this folder that a
+person runs once, by hand (psql or pgAdmin). The model files in
+`server/models/` stay the source of truth for what the schema should look
+like; these scripts get an existing database there.
 
 Each change has a `_up.sql` and a `_down.sql`, both a single transaction: they
 apply fully or not at all.
@@ -45,9 +46,9 @@ a `store_credit` row becomes `storeCreditAmount = totalPrice`.
 
 ### Who owns the numbers
 
-Isaac's rule is that the frontend is the authority for prices, the cart total,
-the store-credit bonus and the payout, because buyers negotiate and the total
-the buyer agrees to is final. So:
+The frontend is the authority for prices, the cart total, the store-credit
+bonus and the payout, because buyers negotiate and the total the buyer agrees
+to is final. So:
 
 - The client sends `totalPrice`, `bankTransferAmount`, `storeCreditAmount` and
   `payoutAmount` in `POST /api/carts/:id/transaction`.
@@ -68,7 +69,7 @@ has run, the old model selects a column that no longer exists (so
 before it runs, the new model selects columns that don't exist yet. There is no
 order that avoids a window, so keep it short and coordinated:
 
-1. **Tell anyone running the server against the shared database** (Isaac, any
+1. **Tell anyone running the server against the same database** (including any
    `npm run dev` left running) that cart detail pages and checkout will error
    on their old code from step 3 until they pull and restart.
 2. **Have the new code ready**: the branch pulled and `npm install` done, but
@@ -76,9 +77,9 @@ order that avoids a window, so keep it short and coordinated:
 3. **Run `001_split_payments_up.sql`** against the shared database, once.
 4. **Immediately restart the server on the new code**, and have everyone else
    pull the branch and restart theirs.
-5. **Smoke test**: open the completed cart (id 20): it should show the
-   store-credit amount and the same payout as before. Then complete a new test
-   buy as bank-only, credit-only and split.
+5. **Smoke test**: open a cart that was completed before the migration: it
+   should show the same payment amount and payout as before. Then complete a
+   test buy as bank-only, credit-only and split.
 
 If step 3 fails, nothing was applied.
 
@@ -91,27 +92,40 @@ amounts are 0, maps to `bank_transfer`: no money moved, so nothing is lost.)
 Once a split transaction exists, rolling back means deciding what to do with
 those rows first. The script will not decide for you.
 
-### The existing transaction
+### Creating the schema with sync
 
-The shared database holds one transaction (id 1, cart 20):
+`sequelize.sync()` builds tables from the model files, and for this change it
+falls short in two ways:
 
-| Field | Value |
-| --- | --- |
-| `totalPrice` | 42.50 |
-| `payoutAmount` | 48.88 |
-| `paymentType` (old) | `store_credit` |
+- **It never creates the CHECK constraints.** `BuyTransaction` declares the two
+  amount columns but not the table CHECKs; they exist only in
+  `001_split_payments_up.sql`. A database created from the models alone accepts
+  a row whose payment amounts don't add up to the total (the API still rejects
+  it with a 400, but the database is no longer the second line of defence).
+  After `sync` on a **new** database, run:
 
-Cart 20's items add up to **116.04**, not 42.50. Under the confirmed rules that
-is allowed: the total is whatever was negotiated, and the backend never
-compared it with the items. It may be test data or a deal whose total was set
-by hand; the data cannot say which. (The payout is also 48.88 where the
-frontend's current formula gives 48.87 for $42.50 of credit; see the README's
-"Known gaps".)
+  ```sql
+  ALTER TABLE transactions
+      ADD CONSTRAINT transactions_amounts_nonnegative
+          CHECK ("bankTransferAmount" >= 0 AND "storeCreditAmount" >= 0),
+      ADD CONSTRAINT transactions_amounts_sum_to_total
+          CHECK ("bankTransferAmount" + "storeCreditAmount" = "totalPrice");
+  ```
 
-**It is left exactly as it is.** The migration preserves the stored values
-(`totalPrice` 42.50, credit 42.50, payout 48.88) and both constraints accept
-it. If the row should be corrected or deleted, that is a separate, deliberate
-edit to a financial record.
+- **It cannot migrate an existing database.** `sync({ alter: true })` first
+  adds the columns the model has and the table lacks, then drops any column the
+  model does not define (Sequelize 6.37 does this by default). On an
+  un-migrated database that already holds transactions, the first step tries
+  to add the two NOT NULL amount columns with no default, which Postgres
+  rejects once the table has rows, so the sync fails and nothing is backfilled
+  from `paymentType`. On an empty `transactions` table it would succeed and
+  drop `paymentType`. Either way it never carries a payment method over into
+  the new columns, so use the script, not `sync`, for any database that already
+  holds transactions. (The same drop-what-the-model-lacks behaviour is another
+  reason `DB_SYNC` stays off on shared databases.)
+
+The model files remain the source of truth for columns and types; the CHECKs
+are the one part of the schema that lives only here.
 
 ### Checking checkout by hand (REST Client)
 
