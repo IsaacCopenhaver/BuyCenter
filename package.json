@@ -13,7 +13,8 @@
     "setup": "npm i && npm --prefix client i && npm --prefix server i",
     "db:users": "node server/db/showUsers.js",
     "test": "npm --prefix client run test",
-    "test:watch": "npm --prefix client run test:watch"
+    "test:watch": "npm --prefix client run test:watch",
+    "test:server": "npm --prefix server test"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

@@ -3,17 +3,12 @@ import {
   STORE_CREDIT_BONUS,
   cartCardCount,
   cartTotal,
-  clampQuantity,
   distributeTotal,
+  isMoneyAmount,
   lineTotal,
   payoutFor,
-  priceSnapshot,
-  restorePrices,
 } from '@/shared/data/store.jsx'
-import { CARDS, isGraded } from '@/shared/data/catalog.js'
 
-const raw = CARDS.find((c) => !isGraded(c))
-const graded = CARDS.find(isGraded)
 const cents = (n) => Math.round(n * 100)
 const items = (...pairs) => pairs.map(([quantity, offerPrice]) => ({ quantity, offerPrice }))
 const sumOf = (its, offers) => its.reduce((s, it, i) => s + cents(offers[i]) * it.quantity, 0)
@@ -46,23 +41,6 @@ describe('line and cart totals', () => {
 
   it('totals an empty cart at zero', () => {
     expect(cartTotal({ items: [] })).toBe(0)
-  })
-})
-
-describe('quantity rules', () => {
-  it('caps a graded slab at one', () => {
-    expect(clampQuantity(graded, 5)).toBe(1)
-  })
-
-  it('leaves raw quantities alone', () => {
-    expect(clampQuantity(raw, 5)).toBe(5)
-  })
-
-  it('floors nonsense to one', () => {
-    expect(clampQuantity(raw, 0)).toBe(1)
-    expect(clampQuantity(raw, -3)).toBe(1)
-    expect(clampQuantity(raw, 'abc')).toBe(1)
-    expect(clampQuantity(raw, 2.9)).toBe(2)
   })
 })
 
@@ -124,25 +102,49 @@ describe('distributeTotal weights by line value', () => {
 
 describe('payout applies the bonus to the credit portion only', () => {
   it('grosses up $60 of credit to $69', () => {
-    const p = payoutFor({ cash: 0, check: 40, store_credit: 60 })
+    const p = payoutFor({ bank_transfer: 40, store_credit: 60 })
     expect(p.allocated).toBe(100)
     expect(p.creditValue).toBe(69)
     expect(p.bonus).toBe(9)
     expect(p.handedOver).toBe(109)
   })
 
-  it('pays cash at face value', () => {
-    const p = payoutFor({ cash: 100, check: 0, store_credit: 0 })
+  it('pays a bank transfer at face value', () => {
+    const p = payoutFor({ bank_transfer: 100, store_credit: 0 })
     expect(p.handedOver).toBe(100)
     expect(p.bonus).toBe(0)
   })
 
   it('pays $115 on a $100 buy taken entirely as credit', () => {
-    expect(payoutFor({ cash: 0, check: 0, store_credit: 100 }).handedOver).toBe(115)
+    expect(payoutFor({ bank_transfer: 0, store_credit: 100 }).handedOver).toBe(115)
   })
 
-  it('rounds the uplift to whole cents', () => {
-    expect(cents(payoutFor({ store_credit: 33.33 }).creditValue)).toBe(Math.round(3333 * 1.15))
+  it('rounds the bonus to the cent', () => {
+    expect(payoutFor({ store_credit: 33.33 }).bonus).toBe(5) // 499.95 cents -> 500
+    expect(payoutFor({ store_credit: 0.03 }).bonus).toBe(0) // 0.45 cents
+    expect(payoutFor({ store_credit: 19.99 }).bonus).toBe(3) // 299.85 cents -> 300
+  })
+
+  // Characterization, not a rule: the bonus is the credit times 1.15 in
+  // floating point, rounded to the cent -- unchanged from the original code.
+  // A bonus that lands on exactly half a cent rounds up or down depending on
+  // float noise (both of these are half a cent). Whether to round those
+  // consistently is Isaac's call (README, "Known gaps"); if it changes, these
+  // two expectations are the ones to update.
+  it('keeps the original rounding where the bonus is exactly half a cent', () => {
+    expect(payoutFor({ store_credit: 42.5 }).bonus).toBe(6.37) // 6.375, rounds down
+    expect(payoutFor({ store_credit: 0.1 }).bonus).toBe(0.02) // 0.015, rounds up
+  })
+
+  it('is exact in cents where float dollars are not', () => {
+    // 0.29 * 1.15 and 1.005 * 100 are the classic float traps.
+    expect(payoutFor({ bank_transfer: 0.29, store_credit: 0.7 }).allocated).toBe(0.99)
+    expect(payoutFor({ store_credit: 19.99 }).handedOver).toBe(22.99)
+  })
+
+  it('treats a blank or half-typed amount as zero', () => {
+    expect(payoutFor({ bank_transfer: '', store_credit: '' }).handedOver).toBe(0)
+    expect(payoutFor({ bank_transfer: '12.', store_credit: '' }).allocated).toBe(12)
   })
 
   it('pays nothing for an empty allocation', () => {
@@ -154,37 +156,14 @@ describe('payout applies the bonus to the credit portion only', () => {
   })
 })
 
-describe('undo restores prices without disturbing anything else', () => {
-  const before = [
-    { id: 1, cardId: 'A', condition: 'NM', offerPrice: 10, quantity: 1 },
-    { id: 2, cardId: 'B', condition: 'LP', offerPrice: 20, quantity: 3 },
-  ]
-  const snapshot = priceSnapshot(before)
-
-  it('records only the price-bearing fields', () => {
-    expect(Object.keys(snapshot[0]).sort()).toEqual(['cardId', 'condition', 'id', 'offerPrice'])
+describe('isMoneyAmount', () => {
+  it('accepts blank and amounts of at most 2 decimals', () => {
+    for (const ok of ['', '0', '12', '12.5', '12.50', '0.01', '1e2'])
+      expect(isMoneyAmount(ok)).toBe(true)
   })
 
-  it('leaves a quantity typed after the price edit alone', () => {
-    const after = [{ ...before[0], offerPrice: 99, quantity: 7 }]
-    const [line] = restorePrices(after, snapshot)
-    expect(line.offerPrice).toBe(10)
-    expect(line.quantity).toBe(7)
-  })
-
-  it('reverts a printing switch and its re-price together', () => {
-    const [line] = restorePrices([{ ...before[0], cardId: 'A-foil', offerPrice: 31 }], snapshot)
-    expect(line).toMatchObject({ cardId: 'A', offerPrice: 10 })
-  })
-
-  it('ignores lines added since the snapshot', () => {
-    const added = { id: 9, cardId: 'C', condition: 'NM', offerPrice: 5, quantity: 2 }
-    const result = restorePrices([...before, added], snapshot)
-    expect(result).toHaveLength(3)
-    expect(result[2].offerPrice).toBe(5)
-  })
-
-  it('does not resurrect a line removed since', () => {
-    expect(restorePrices([before[0]], snapshot)).toHaveLength(1)
+  it('rejects negatives, 3+ decimals and non-numbers', () => {
+    for (const bad of ['-1', '12.505', '0.001', 'abc', 'Infinity'])
+      expect(isMoneyAmount(bad)).toBe(false)
   })
 })

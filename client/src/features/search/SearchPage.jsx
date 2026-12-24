@@ -21,11 +21,6 @@ export default function Search() {
 
           <CardSearch autoFocus />
         </section>
-
-        <p className="hint muted">
-          Searching a dummy catalog. This becomes <code>GET /api/cards</code> once the Shopify
-          mirror is wired up.
-        </p>
       </main>
     </>
   )

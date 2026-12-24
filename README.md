@@ -23,7 +23,8 @@ BuyCenter/
 │       │   └── carts/      CartsPage, NewCartPage, CartPage, CartLine
 │       ├── shared/
 │       │   ├── ui/         AppBar, CardImage, NumberField, Panel, Badge
-│       │   └── data/       catalog.js, store.jsx  -- see "Dummy data"
+│       │   └── data/       api.js (every /api call), card and cart adapters, offers.js,
+│       │                   catalog.js, store.jsx -- see "Dummy data (dashboard only)"
 │       ├── styles/         tokens, base, layout, utilities
 │       └── test/           vitest suites + render helpers
 └── server/
@@ -31,17 +32,21 @@ BuyCenter/
     ├── routes/
     │   ├── index.js          # API barrel -- mount each resource router here
     │   ├── auth.js           # /api/auth/{login,me,logout}
-    │   └── cards.js          # /api/cards
+    │   └── cards.js, games.js, sets.js, carts.js, customers.js, users.js
     ├── controllers/          # request handlers + data access
-    │   ├── authController.js
-    │   └── cardController.js
+    │   ├── authController.js, userController.js, customerController.js
+    │   ├── cardController.js, catalogController.js   # cards; games and sets lookups
+    │   └── cartController.js, cartItemController.js, checkoutController.js
     ├── middleware/
     │   └── requireAuth.js    # 401s anything without a session
     ├── config/passport.js    # local strategy, serialize/deserialize
     ├── models/               # Sequelize models + their associations
+    ├── utils/checkoutInput.js # validates the checkout body (shape and integrity, no pricing math)
+    ├── test/                 # server tests (node --test): checkout input, checkout, cart locking
     └── db/
         ├── database.js       # the one shared Sequelize instance
-        └── env.js            # loads .env by absolute path
+        ├── env.js            # loads .env by absolute path
+        └── manual/           # hand-run schema changes, with rollbacks
 ```
 
 ## Run it
@@ -56,8 +61,9 @@ Client on http://localhost:5173, API on http://localhost:3000.
 Tests and formatting:
 
 ```bash
-npm test                        # vitest, once
+npm test                        # client: vitest, once
 npm run test:watch
+npm run test:server             # server: node's built-in test runner
 npm --prefix client run format   # prettier
 ```
 
@@ -101,17 +107,19 @@ Postgres like DigitalOcean Managed Databases but will fail against a stock
 local Postgres, since that ships with SSL off. Point `DATABASE_URL` at a hosted
 database, or make that option conditional.
 
-There are no migrations. `sequelize.sync({ alter: true })` only runs when
-`DB_SYNC=true`, because `DATABASE_URL` points at a shared database. Schema
-changes to the shared dev database are applied by hand and listed in each PR's
-migration notes; the model files remain the source of truth for the schema.
+There is no migration framework. `sequelize.sync({ alter: true })` only runs
+when `DB_SYNC=true`, because `DATABASE_URL` points at a shared database.
+Schema changes are plain SQL scripts, run once by hand, and the model files
+remain the source of truth for the columns. The scripts, with their rollback
+and deployment order, are in [`server/db/manual/`](server/db/manual/README.md). Database CHECK constraints
+live only in those scripts, not in the models, so `sync` never creates them
+(see "Creating the schema with sync" there).
 
 ### The shape of a buy
 
 ```
 Customer ──< Cart ──< CartItem >── Card >── CardSet >── Game
-               │                     │
-               │                     └── Grading   (graded cards only)
+               │
                ├──< cart_buyers >── User           (staff credited with the buy)
                └──1 BuyTransaction                 (written at checkout)
 ```
@@ -126,14 +134,31 @@ Two details that shape the UI more than they look like they should:
 - **A cart has many buyers.** `User.belongsToMany(Cart)` through `cart_buyers`,
   so more than one staff member can work a single buy and all of them are
   credited. Buyer assignment is a checkbox list, never a dropdown.
-- **A card is raw or graded, never both.** `Card` validates that exactly one of
-  `tcgProductId` and `gradingId` is set. Raw cards have a condition and can
-  stack; a graded card is one slab with one cert number, so its quantity is
-  always 1 and its "condition" is its grade.
+- **Only raw cards are supported today.** `CartItem` has a `grade` column, but
+  the cart API answers 400 to any item with a grade, and `Card` has no grading
+  data. When graded cards arrive, a graded line will be one slab (quantity 1)
+  whose "condition" is its grade; the graded branches in the UI wait for that.
+  Until then the search's Type filter is disabled.
 
 Checkout writes a **BuyTransaction** against the cart -- one per cart, enforced
-by a unique `cartId` -- recording `totalPrice`, `payoutAmount`, `paymentType` (`bank_transfer` or
-`store_credit`), and the `completedById` user.
+by a unique `cartId` -- recording how the buy was paid and by whom:
+
+| Column | Meaning |
+| --- | --- |
+| `totalPrice` | the negotiated total, as the client sent it |
+| `bankTransferAmount` | the part of it paid by bank transfer |
+| `storeCreditAmount` | the part paid as store credit, before the bonus |
+| `payoutAmount` | what the customer is actually given: `totalPrice` plus the store-credit bonus, as the client sent it |
+| `completedById` | the staff member who completed it (from the session) |
+
+The two amounts add up to `totalPrice` (a CHECK constraint, so the database
+refuses a row that doesn't). Bank transfer and store credit are the only
+methods, and one buy can use both. The 15% store-credit bonus applies to the
+store-credit portion only: $100 taken as $40 bank transfer and $60 credit pays
+out $109. The frontend works these figures out and the backend stores them as
+sent, so `payoutAmount` is a record of what was paid, and changing the bonus
+rate later can't rewrite an old buy. The backend never compares `totalPrice`
+with the cart's items: buyers negotiate, and the total they agree to is final.
 
 ## API
 
@@ -144,26 +169,52 @@ Everything is mounted under `/api`.
 | `POST /api/auth/login` | public | email + password, sets the session cookie |
 | `GET /api/auth/me` | session | 401 is the normal "not signed in" answer |
 | `POST /api/auth/logout` | public | idempotent on purpose |
-| `GET /api/cards` | session | paginated: `?page=1&limit=10`, max limit 100 |
+| `GET /api/cards` | session | paginated: `?page=1&limit=10`, max limit 100; `?q=` matches the name; `?gameId=` and `?setId=` filter. Each card carries its set and game |
+| `GET /api/games` | session | every game, `{ data: [{ id, name }] }`, ordered by name. Not paginated: it feeds a dropdown |
+| `GET /api/sets` | session | every set, `?gameId=` to narrow. Not paginated, for the same reason |
 | `GET /api/users` | session | paginated; public fields only |
 | `GET /api/customers` | session | paginated; `?q=` searches name, email, and phone (see below) |
 | `GET /api/customers/:id` | session | `{ customer }` |
 | `POST /api/customers` | session | `firstName`, `lastName`, and `phoneNumber` or `email`; 409 on a duplicate email or phone |
-| `GET /api/carts` | session | paginated |
+| `GET /api/carts` | session | paginated, newest first; `?status=` and `?buyerId=` filter. Each row has `buyers`, `cardCount` and `total` |
 | `POST /api/carts` | session | the creator is added as a buyer; `customerId` optional |
-| `GET /api/carts/:id` | session | with customer, items, and buyers |
+| `GET /api/carts/:id` | session | with customer, buyers, items (each with its card, set and game), and the `transaction` (with `completedBy`) once completed |
 | `PATCH /api/carts/:id` | session | change or clear `customerId` |
 | `DELETE /api/carts/:id` | session | in-progress carts only |
 | `POST /api/carts/:id/items` | session | merges into a matching card/printing/condition/price line |
 | `PATCH /api/carts/:id/items/:itemId` | session | may merge into a matching line |
+| `PATCH /api/carts/:id/items` | session | bulk: `{ items: [{ id, offerPrice?, condition?, printing? }] }`, all in one transaction (1 to 200). Used for "set cart total" and its undo. Does not merge lines |
 | `DELETE /api/carts/:id/items/:itemId` | session | |
 | `PUT /api/carts/:id/buyers/:userId` | session | idempotent |
-| `DELETE /api/carts/:id/buyers/:userId` | session | a cart keeps at least one buyer |
-| `POST /api/carts/:id/transaction` | session | checkout: writes a BuyTransaction and completes the cart |
+| `DELETE /api/carts/:id/buyers/:userId` | session | a cart keeps at least one buyer, but the creator is not locked on: once someone else is a buyer, the creator can be removed |
+| `POST /api/carts/:id/transaction` | session | checkout, see below: writes a BuyTransaction and completes the cart |
 
 Errors are `{ "error": "message" }`. Completed carts can be read but not changed.
-The client still runs carts and customers on dummy data; wiring it to these
-endpoints is the next step.
+
+**Checkout.** The client sends the figures it worked out:
+
+```json
+{ "totalPrice": 100, "bankTransferAmount": 40, "storeCreditAmount": 60, "payoutAmount": 109 }
+```
+
+All four are required, non-negative numbers with at most 2 decimals; anything
+else in the body is a 400, and so are payment amounts that don't add up to
+`totalPrice` (a buy is paid in full, however it is split). That is data
+integrity, not pricing: the server does **not** total the cart's items, compare
+the total with them, or work out the bonus. The frontend is the authority for
+the negotiated total and the payout, and they are stored exactly as sent. A
+cart with no customer, no items, or already completed is a 409, so a double
+click or a second counter can't record a buy twice. Success is **201**
+`{ transaction }`, with the amounts as decimal strings. `completedById` always
+comes from the session, never the body.
+
+**Cart locking.** Every request that changes a cart -- its lines, buyers,
+customer, deletion, and checkout -- starts by locking the cart row
+(`lockEditableCart`, `SELECT ... FOR UPDATE`), so they run one at a time per
+cart. That is what makes checkout atomic against edits: the customer and item
+checks and the write that completes the cart can't be interleaved with a
+change, and a cart can only be completed once. A test fails if a new cart
+mutation forgets the lock.
 
 **Customer search.** `q` is split into words, and every word must match the
 first name, last name, email, or phone, so `john smith`, `smith, john`, and
@@ -284,22 +335,32 @@ The counter workflow the cart page is built around, in the order it happens:
    email (either alone is fine) -- enforced in the form and by
    `POST /api/customers`.
    Assign the staff working it; the person starting it is pre-assigned.
-2. **Find each card.** Search matches name, collector number, set, printing,
-   rarity, and cert number. Rows carry a thumbnail (hover or focus it for a
-   readable scan), the on-hand count, and the suggested buy price.
+2. **Find each card.** Search is by card name (`GET /api/cards?q=`), narrowed
+   by game and set. The Type filter is shown but disabled until graded cards
+   are supported. Rows carry a thumbnail (hover or focus it for a readable
+   scan), the market price (Near Mint only), and the buy price.
 3. **Add it.** One search result per card, with **printing** and
    **condition** pickers plus a quantity, so a playset goes in as one
-   action. The catalog stores each printing as its own row, but a search for
-   "charizard" returning three near-identical lines reads badly -- so
-   `searchResults()` groups them into one result and the picker chooses
-   between them. Searching a printing by name ("shadowless") opens the row on
-   that printing. Add with the button or a double-click anywhere on the row.
+   action. A card's printings are the keys of its pricing data (see
+   "Printings" below), and the picker chooses between them.
+   Add with the button or a double-click anywhere on the row.
 
-   The **All prices** grid is printings down and conditions across, and every
-   cell shows the buy price over the on-hand count for that exact
-   combination. Clicking a cell adds the row quantity at that printing and
-   condition -- including a printing other than the one the row is for --
-   rather than making you add the default and correct it twice. Every add names what went in,
+   The **All prices** grid is printings down and conditions across. Clicking a
+   cell adds the row quantity at that printing and condition -- including a
+   printing other than the one the row is for -- rather than making you add
+   the default and correct it twice.
+
+   **Suggested offers versus stored buy prices.** A cell (and the price on a
+   result row) shows the card's stored buy price when there is one. When there
+   isn't -- every card, today -- it shows the default offer instead, **in
+   italics, tagged "suggested"**: half of the Near Mint market price, and $0
+   for every other condition (a stored buy price of 0 counts as unset). That is
+   the same number the card is actually added at (`offerFor()` in
+   `offers.js` is the one place the rule lives). A Near Mint card with no market
+   price either shows a dash and isn't clickable in the grid, since there is
+   nothing to suggest.
+
+   Every add names what went in,
    flashes the row and the new cart line, then returns focus to the search box
    with the query selected, so the next card is one keystroke away.
 4. **Adjust the line** -- printing, condition, quantity, offer. Changing the
@@ -308,9 +369,11 @@ The counter workflow the cart page is built around, in the order it happens:
    negotiated and survives. **Undo price change** steps back through price
    edits, and leaves quantities alone.
 5. **Negotiate on the pile** with **Set cart total**. See below.
-6. **Pay out.** Split the cart's cash value across cash, check, and store
-   credit in any combination. Checkout is blocked until the allocation adds up
-   to the cart total.
+6. **Pay out.** Split the cart's cash value between bank transfer and store
+   credit -- either one alone, or both. **Complete buy** stays off until the
+   amounts add up to the cart total, and says what's missing. Pressing it
+   sends anything still being typed first, then checks out with the figures
+   on screen: the total, the split and the payout (see "Checkout" above).
 
 #### Re-pricing a whole cart
 
@@ -329,52 +392,53 @@ could reach instead of silently rounding.
 
 #### Store credit and split payments
 
-Store credit is worth **15%** more than cash (`STORE_CREDIT_BONUS`). The cart
-total is the *cash value*, and the bonus applies **to the credit portion
-only**. So a $100 buy split $40 check / $60 credit hands over $40 plus $69 of
-credit -- $109 of value.
+Store credit is worth **15%** more than cash. The cart total is the *cash
+value*, and the bonus applies **to the credit portion only**. So a $100 buy
+split $40 bank transfer / $60 credit hands over $40 plus $69 of credit -- $109
+of value.
 
-`payoutFor()` is the single place that arithmetic lives, and transactions
-store only the allocation, never the computed payout. A change to the bonus
-rate therefore cannot leave an old transaction showing arithmetic that no
-longer adds up.
+**The frontend owns this arithmetic.** `payoutFor()` in `store.jsx` works out
+the bonus and the payout; the page shows them and sends them with the checkout,
+and the server stores what it is sent. After checkout the page shows the
+transaction's stored amounts and `payoutAmount` and never recomputes them, so a
+later change to the bonus rate can't make an old buy display something it
+didn't pay. Sums are in whole cents; the bonus itself is rounded as the
+original code did, which has a quirk at exactly half a cent (see "Known gaps").
 
-### Dummy data
+### Dummy data (dashboard only)
 
-**The cart and catalog UI is not wired to the server.** `client/src/data/`
-holds both stand-ins:
+The cart pages, cart list, new-cart page and search all run on the real API.
+The one thing still on dummy data is the **dashboard**: its tiles, buys-per-day
+chart and cards-bought leaderboard read the read-only seed carts, customers and
+staff in `shared/data/store.jsx` (see `DataProvider`), until real dashboard
+endpoints exist. Nothing there is edited at runtime, and a smoke test
+(`dashboard.test.jsx`) guards that it keeps rendering.
 
-- `catalog.js` -- a fixed card catalog plus `searchCards()`, standing in for
-  `GET /api/cards`. Every shape matches the Sequelize models, so swapping it
-  for a fetch is a change to that one function.
-- `store.jsx` -- carts, customers, and staff in React state, with the actions
-  a real API would expose. Each one is named after the request that will
-  replace it (`createCart` -> `POST /api/carts`, and so on).
+`store.jsx` also holds the pure money helpers the cart pages share
+(`lineTotal`, `distributeTotal`, `payoutFor`, `isMoneyAmount`) and the name
+formatters; `catalog.js` holds the card helpers (`priceFor`, `money`,
+`conditionLabel`, `priceGrid`).
 
-It lives for the life of the tab: a refresh resets it. That is deliberate --
-dummy state that survived a reload would look like it had saved something.
-
-Shapes the models do not pin down, all assumed by the dummy data:
+Shapes the models do not pin down, which the client assumes:
 
 - **Prices.** `sellPrice`, `buyPrice`, and `marketPrice` are bare JSONB
-  columns. The dummy data assumes a map keyed by condition code, with graded
-  cards storing their single price under `GRADED`. `priceFor()` in
-  `catalog.js` is the only place that assumption lives.
-- **Printings.** `Card` has no `printing` column at all. The dummy catalog
-  adds one, treating each printing as its own row with its own
-  `tcgProductId` and its own prices -- which is how TCGPlayer models it, and
-  the reason a 1st Edition Charizard can sit beside an Unlimited one at
-  eighteen times the price. Changing a cart line's printing repoints it at a
-  sibling row; `printingsFor()` finds the siblings by matching set, name, and
-  collector number, and `searchResults()` groups them behind one search
-  result. A graded card has no siblings and never groups: the slab is one
-  physical copy with its own cert number, so two of them are two results.
-- **On-hand counts.** No stock column exists anywhere; real counts belong to
-  Shopify inventory. `stockFor(card, condition)` invents one per printing
-  *and* condition -- the grain inventory actually has, since a NM copy and a
-  HP copy are different things on the shelf. Derived from the product id and
-  condition so it is stable across renders rather than flickering on every
-  keystroke.
+  columns. `buyPrice` is read as `buyPrice[printing][condition]` and is not
+  populated yet. `marketPrice` is `marketPrice[printing] = { market, low }`:
+  one number per printing, not per condition, and the adapter reads `market`
+  as the **Near Mint** price. `priceFor()` in `catalog.js` is the only place
+  the per-condition lookup lives. While `buyPrice` is empty, offers come from
+  the default rule (see "Suggested offers versus stored buy prices").
+- **Printings.** `Card` (a Shopify product) has no `printing` column. A card's
+  printings are the keys of its `marketPrice` JSONB -- `{ "Foil": { "market",
+  "low" } }` -- which CardPopulation copies from the product's `custom.pricing`
+  metafield, so the names (`Foil`, `Normal`) come from the pricing data. The
+  card adapter turns each key into one printing of a single search result.
+  `CartItem` is different: it **does** have a `printing` column, where a cart
+  line stores the printing it was added at, by name. A card whose `marketPrice`
+  is `{}` has no printing data; the adapter shows it as `Normal`, an unverified
+  placeholder.
+- **On-hand counts.** No stock column exists anywhere (real counts belong to
+  Shopify inventory), so the grid shows none.
 
 ### Card images
 
@@ -385,16 +449,9 @@ model already carries -- so no image column is needed:
 https://tcgplayer-cdn.tcgplayer.com/product/{tcgProductId}_in_1000x1000.jpg
 ```
 
-A graded card has no `tcgProductId` of its own (the model makes it carry a
-`gradingId` instead), so `tcgProductIdFor()` borrows the id of the raw row
-with the same set, name, collector number, and printing -- the card inside
-the slab is an ordinary TCGPlayer product.
-
 `CardImage` falls back to a generated SVG placeholder when a scan fails to
-load. That fallback matters: **the `tcgProductId` values in the dummy catalog
-are invented.** Most return 403 and show the placeholder; the few that
-collide with a real product will load a real scan of some unrelated card.
-Both resolve themselves once the catalog mirror supplies true ids.
+load: a card with no `tcgProductId`, an id the CDN doesn't know, or the CDN
+being unreachable all show the placeholder instead of a broken image.
 
 One size is fetched for both the thumbnail and the hover preview. If the CDN
 publishes smaller variants, the thumbnail should use one rather than scaling
@@ -404,7 +461,7 @@ a 1000px image down to 34px.
 
 Sign-in is real: `POST /api/auth/login` runs the Passport local strategy
 against Postgres (bcrypt-compared), and the session rides in a cookie.
-`client/src/auth/AuthContext.jsx` is the only file that talks to the auth
+`client/src/features/auth/AuthContext.jsx` is the only file that talks to the auth
 endpoints -- it calls `GET /api/auth/me` on load, `POST /api/auth/login`, and
 `POST /api/auth/logout`. Nothing else in the client reads auth state directly.
 
@@ -436,9 +493,6 @@ anonymous caller if someone deliberately moves it above the guard.
 
 ## Known gaps
 
-- **The client is not wired to the cart and customer APIs yet.** The
-  endpoints exist; the cart flow in the client still runs on the dummy store
-  described above.
 - **Sessions are in-memory.** `express-session` uses its default MemoryStore,
   so every server restart signs everyone out, and it leaks memory under real
   use. `connect-pg-simple` over the existing Postgres connection is the fix.
@@ -447,15 +501,26 @@ anonymous caller if someone deliberately moves it above the guard.
   column on every run (the shared dev database has 61 on `users` and 47 on
   `customers`). Create production tables once, or adopt migrations, before
   deploying.
-- **`Card` has no `printing` column.** The client can switch a line between
-  printings, but the server model cannot store which one, and `CartItem`
-  records only `cardId` -- so that choice has nowhere to land until `Card`
-  gains the column and the catalog mirror populates it.
-- **`paymentType` cannot hold a split.** It is a single `ENUM`
-  (`bank_transfer`, `store_credit`) on `BuyTransaction`, but the UI lets a buy
-  be paid across several methods at once. The dummy transaction stores an
-  `allocation` object and writes the largest slice into the ENUM -- lossy, and
-  flagged in the code. How to handle split payments is still undecided.
+- **Printings come from pricing data, and some cards have none.** `Card` has
+  no `printing` column (a cart line does: `CartItem.printing`). A card's
+  printings are the keys of its `marketPrice`, so a card whose `marketPrice`
+  is `{}` has no printing information, and the app lists it as `Normal` and
+  offers $0. Whether that is the right placeholder is open; see
+  "Printings" above.
+- **Sync can't build the whole schema.** `sequelize.sync` does not create the
+  `transactions` CHECK constraints and cannot migrate an existing database to
+  the split-payment columns; see
+  [`server/db/manual/`](server/db/manual/README.md).
+- **Half-cent bonuses round inconsistently.** The bonus is the credit times
+  1.15 in floating point, rounded to the cent. When it lands on exactly half a
+  cent it rounds up or down depending on float noise: $42.50 of credit gives a
+  $6.37 bonus, while $0.10 gives $0.02 (both are half a cent; about 2.4% of
+  credit amounts are affected, by one cent). This is the original behavior and
+  is unchanged. Rounding half up consistently would be a small change in
+  `payoutFor()`, but it is a business decision.
+- **A transaction's total is not tied to the cart's items, by design.** The
+  frontend's negotiated total is final, so nothing compares it with the saved
+  lines.
 - **No Shopify customer sync yet.** Customers created in BuyCenter have
   `shopifyCustomerId: null` until a sync creates them in Shopify, and
   customers created in Shopify do not reach BuyCenter yet.

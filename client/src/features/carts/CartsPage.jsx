@@ -1,16 +1,10 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import AppBar from '@/shared/ui/AppBar.jsx'
 import { money } from '@/shared/data/catalog.js'
-import {
-  COMPLETED,
-  IN_PROGRESS,
-  cartCardCount,
-  cartTotal,
-  customerName,
-  staffName,
-  useData,
-} from '@/shared/data/store.jsx'
+import { COMPLETED, IN_PROGRESS, customerName, staffName } from '@/shared/data/store.jsx'
 import { useAuth } from '@/features/auth/AuthContext.jsx'
+import { useCarts } from './useCarts.js'
+import { useStaff } from './useStaff.js'
 import './CartsPage.css'
 
 const FILTERS = [
@@ -35,20 +29,23 @@ export default function Carts() {
   const status = params.get('status') ?? ''
   const buyerFilter = params.get('buyer')
 
-  const { carts, customers, staff } = useData()
+  // Filtered by the server, so the list, its count and its page all agree.
+  const {
+    carts: visible,
+    total,
+    limit,
+    loading,
+    error,
+  } = useCarts({
+    status,
+    buyerId: buyerFilter ?? '',
+  })
+  const { staff } = useStaff()
   const { user } = useAuth()
 
-  // The signed-in user won't be in the dummy staff list, so merge them in for
-  // name lookups rather than rendering "Unknown" against their own carts.
+  // Only used to name the buyer a filter was applied for.
   const people = [...staff.filter((s) => s.id !== user.id), user]
   const nameOf = (id) => staffName(people.find((p) => p.id === id))
-  const customerOf = (id) => customers.find((c) => c.id === id)
-
-  const visible = carts.filter((cart) => {
-    if (status && cart.status !== status) return false
-    if (buyerFilter && !cart.buyerIds.includes(Number(buyerFilter))) return false
-    return true
-  })
 
   function setStatus(next) {
     const nextParams = new URLSearchParams(params)
@@ -66,8 +63,9 @@ export default function Carts() {
             <div>
               <h2>Carts</h2>
               <p className="muted">
-                {visible.length} cart{visible.length === 1 ? '' : 's'}
+                {loading ? 'Loading…' : `${total} cart${total === 1 ? '' : 's'}`}
                 {buyerFilter && ` assigned to ${nameOf(Number(buyerFilter))}`}
+                {total > limit && ` — showing the latest ${limit}`}
               </p>
             </div>
             <Link className="button button-primary" to="/app/carts/new">
@@ -89,23 +87,26 @@ export default function Carts() {
             ))}
           </div>
 
-          {visible.length === 0 ? (
+          {error ? (
+            <p className="error" role="alert">
+              Couldn't load carts: {error}
+            </p>
+          ) : !loading && visible.length === 0 ? (
             <p className="board-empty muted">No carts match this filter.</p>
           ) : (
             <ul className="cart-list">
               {visible.map((cart) => {
-                const customer = customerOf(cart.customerId)
-                const count = cartCardCount(cart)
+                const count = cart.cardCount
 
                 return (
                   <li key={cart.id}>
                     <Link className="cart-row" to={`/app/carts/${cart.id}`}>
                       <span className="cart-row-main">
-                        <span className="cart-row-name">{customerName(customer)}</span>
+                        <span className="cart-row-name">{customerName(cart.customer)}</span>
                         <span className="muted cart-row-meta">
                           #{cart.id} · {when(cart.createdAt)} ·{' '}
-                          {cart.buyerIds.length > 0
-                            ? cart.buyerIds.map(nameOf).join(', ')
+                          {cart.buyers.length > 0
+                            ? cart.buyers.map(staffName).join(', ')
                             : 'No buyer assigned'}
                         </span>
                       </span>
@@ -115,7 +116,7 @@ export default function Carts() {
                       </span>
 
                       <span className="cart-row-figures">
-                        <span className="cart-row-total">{money(cartTotal(cart))}</span>
+                        <span className="cart-row-total">{money(cart.total)}</span>
                         <span className="muted">
                           {count} card{count === 1 ? '' : 's'}
                         </span>
@@ -127,10 +128,6 @@ export default function Carts() {
             </ul>
           )}
         </section>
-
-        <p className="hint muted">
-          Carts live in memory for this tab only — a refresh resets them.
-        </p>
       </main>
     </>
   )

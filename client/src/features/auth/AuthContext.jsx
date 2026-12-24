@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
+import { setUnauthorizedHandler } from '@/shared/data/api.js'
 
 // Everything the app knows about "who is signed in" comes from here. The
 // server owns the session -- a cookie issued by Passport -- so this file only
@@ -26,6 +27,12 @@ export function AuthProvider({ children }) {
   // Covers the "am I already signed in?" check on load. The routes wait on it
   // so a refresh on a protected page doesn't flash the login screen.
   const [loading, setLoading] = useState(true)
+
+  // Any API call that gets a 401 means the session expired: drop the user so
+  // ProtectedRoute sends them to the login page.
+  useEffect(() => {
+    setUnauthorizedHandler(() => setUser(null))
+  }, [])
 
   useEffect(() => {
     let cancelled = false

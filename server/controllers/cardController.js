@@ -1,5 +1,6 @@
 import { Op } from 'sequelize'
-import { Card, CardSet } from '../models/index.js'
+import { Card } from '../models/index.js'
+import { cardSetInclude } from '../utils/cardIncludes.js'
 import { parseId } from '../utils/parseId.js'
 import { paginationMeta, parsePagination } from '../utils/pagination.js'
 import { escapeLike } from '../utils/escapeLike.js'
@@ -55,15 +56,8 @@ export async function getCards(req, res) {
             where.setId = setId
         }
 
-        const include = []
-
-        if (gameId) {
-            include.push({
-                model: CardSet,
-                attributes: [],
-                where: { gameId },
-            })
-        }
+        // Set and game names for display (see cardSetInclude).
+        const include = [cardSetInclude(gameId ? { gameId } : undefined)]
 
         const { count, rows } = await Card.findAndCountAll({
             where,

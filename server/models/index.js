@@ -50,7 +50,7 @@ Customer.hasMany(BuyTransaction, { foreignKey: 'customerId', onDelete: 'RESTRICT
 BuyTransaction.belongsTo(Customer, { foreignKey: 'customerId', onDelete: 'RESTRICT' })
 
 // A cart is checked out at most once
-Cart.hasOne(BuyTransaction, { foreignKey: 'cartId', onDelete: 'RESTRICT' })
+Cart.hasOne(BuyTransaction, { foreignKey: 'cartId', as: 'transaction', onDelete: 'RESTRICT' })
 BuyTransaction.belongsTo(Cart, { foreignKey: 'cartId', onDelete: 'RESTRICT' })
 
 // One user can complete many buy transactions

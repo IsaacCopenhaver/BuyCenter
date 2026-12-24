@@ -1,18 +1,15 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
-import { cardById, defaultCondition, isGraded, priceFor } from './catalog.js'
+import { createContext, useContext } from 'react'
 
-// In-memory stand-in for the carts API. Lives for the life of the tab: a
-// refresh resets it, which is the honest behaviour for a dummy layer -- it
-// never looks like it saved something it didn't.
+// Dummy carts, customers and staff for the DASHBOARD ONLY.
 //
-// Every action below is shaped like the request that will replace it, so the
-// swap is one function body each:
-//   createCart   -> POST   /api/carts
-//   addItem      -> POST   /api/carts/:id/items
-//   updateItem   -> PATCH  /api/carts/:id/items/:itemId
-//   removeItem   -> DELETE /api/carts/:id/items/:itemId
-//   toggleBuyer  -> PUT/DELETE /api/carts/:id/buyers/:userId
-//   completeCart -> POST   /api/carts/:id/transaction
+// The cart pages, the cart list and the new-cart page all run on the real API
+// now (see features/carts/useCart.js and friends). The dashboard's counts,
+// buys-per-day chart and leaderboard are out of scope for the integration, so
+// they still read this read-only seed data until real dashboard endpoints
+// exist. Nothing here is edited at runtime.
+//
+// What else lives here: the money helpers shared by the cart pages
+// (lineTotal, distributeTotal, payoutFor, ...) and the name formatters.
 
 const DataContext = createContext(null)
 
@@ -22,12 +19,12 @@ const DataContext = createContext(null)
 export const IN_PROGRESS = 'in_progress'
 export const COMPLETED = 'completed'
 
-// server/models/BuyTransaction.js -- paymentType is an ENUM, so this list is
-// the real constraint and the picker must not offer anything else.
+// Supported payment methods. A buy can be paid by bank transfer, store credit,
+// or a split of both. `value` keys the allocation object on the client;
+// `field` is the matching amount column on a transaction.
 export const PAYMENT_TYPES = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'check', label: 'Check' },
-  { value: 'store_credit', label: 'Store credit' },
+  { value: 'bank_transfer', label: 'Bank transfer', field: 'bankTransferAmount' },
+  { value: 'store_credit', label: 'Store credit', field: 'storeCreditAmount' },
 ]
 
 const SEED_CUSTOMERS = [
@@ -83,7 +80,6 @@ const SEED_CARTS = [
     buyerIds: [2],
     createdAt: '2026-10-19T14:10:00Z',
     transaction: null,
-    priceHistory: [],
     items: [
       {
         id: 1,
@@ -108,7 +104,6 @@ const SEED_CARTS = [
     buyerIds: [3, 4],
     createdAt: '2026-10-19T15:02:00Z',
     transaction: null,
-    priceHistory: [],
     items: [
       {
         id: 3,
@@ -123,17 +118,14 @@ const SEED_CARTS = [
     id: 3,
     customerId: 2,
     status: COMPLETED,
-    priceHistory: [],
     buyerIds: [2, 3],
     createdAt: '2026-10-18T11:30:00Z',
     transaction: {
       id: 1,
-      paymentType: 'store_credit',
-      // Only the allocation is stored; the payout is derived from it by
-      // payoutFor at render time, so the bonus rate lives in exactly one
-      // place and old transactions cannot disagree with the function.
-      allocation: { cash: 0, check: 0, store_credit: 117 },
+      bankTransferAmount: 0,
+      storeCreditAmount: 117,
       totalPrice: 117,
+      payoutAmount: 134.55,
       completedById: 3,
       completedAt: '2026-10-18T12:05:00Z',
     },
@@ -162,18 +154,6 @@ const SEED_CARTS = [
     ],
   },
 ]
-
-// A graded card is one physical slab with one cert number, so a line can
-// never hold more than one of it. Raw cards are fungible and can stack.
-export function maxQuantity(card) {
-  return card && isGraded(card) ? 1 : Infinity
-}
-
-export function clampQuantity(card, n) {
-  const whole = Math.floor(Number(n))
-  if (!Number.isFinite(whole) || whole < 1) return 1
-  return Math.min(whole, maxQuantity(card))
-}
 
 // Both totals go through cents and back. Multiplying dollars directly makes
 // 3 x $2.45 come out as 7.350000000000001, and summing those across a cart
@@ -263,26 +243,41 @@ export const STORE_CREDIT_BONUS = 0.15
 
 /**
  * Turn an allocation of the cart's cash value into what is actually handed
- * over. `allocation` is { cash, check, store_credit } in cash-value dollars.
+ * over. `allocation` is { bank_transfer, store_credit } in cash-value dollars.
  *
- * Only the store credit line is grossed up -- $60 of cash value taken as
- * credit becomes $69 of credit.
+ * Only the store-credit portion is grossed up -- $60 of cash value taken as
+ * credit becomes $69 of credit. This is the one place the payout is worked
+ * out: the page shows it and sends it, and the server stores what it is sent.
+ *
+ * Sums are in whole cents. The credit value is the credit times 1.15 in
+ * floating point, rounded to the cent. That rounds a half cent inconsistently
+ * ($42.50 of credit gives a $6.37 bonus, not $6.38); see "Known gaps" in the
+ * README.
  */
 export function payoutFor(allocation) {
-  const cash = Number(allocation.cash) || 0
-  const check = Number(allocation.check) || 0
+  const bank = Number(allocation.bank_transfer) || 0
   const credit = Number(allocation.store_credit) || 0
-  const creditValue = toDollars(toCents(credit * (1 + STORE_CREDIT_BONUS)))
+  const bankCents = toCents(bank)
+  const creditCents = toCents(credit)
+  const creditValueCents = toCents(credit * (1 + STORE_CREDIT_BONUS))
+  const bonusCents = creditValueCents - creditCents
 
   return {
-    cash,
-    check,
-    credit,
-    creditValue,
-    bonus: toDollars(toCents(creditValue - credit)),
-    allocated: toDollars(toCents(cash + check + credit)),
-    handedOver: toDollars(toCents(cash + check + creditValue)),
+    bank: toDollars(bankCents),
+    credit: toDollars(creditCents),
+    creditValue: toDollars(creditValueCents),
+    bonus: toDollars(bonusCents),
+    allocated: toDollars(bankCents + creditCents),
+    handedOver: toDollars(bankCents + creditValueCents),
   }
+}
+
+// True when a typed amount is something the server will accept: a
+// non-negative number with at most 2 decimals. Empty counts as 0.
+export function isMoneyAmount(text) {
+  if (text === '' || text == null) return true
+  const n = Number(text)
+  return Number.isFinite(n) && n >= 0 && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6
 }
 
 export function cartTotal(cart) {
@@ -299,299 +294,10 @@ export function cartCardCount(cart) {
   return cart.items.reduce((sum, item) => sum + item.quantity, 0)
 }
 
-const HISTORY_LIMIT = 25
-
-// Undo records only the fields that carry a price -- not the whole line. A
-// quantity typed after a price edit must survive the undo of that edit, so
-// restoring a wholesale copy of the items array is the wrong move.
-export function priceSnapshot(items) {
-  return items.map(({ id, cardId, condition, offerPrice }) => ({
-    id,
-    cardId,
-    condition,
-    offerPrice,
-  }))
-}
-
-export function restorePrices(items, snapshot) {
-  const was = new Map(snapshot.map((s) => [s.id, s]))
-  return items.map((item) => {
-    const old = was.get(item.id)
-    // Lines added since the snapshot have no entry and are left alone.
-    return old
-      ? { ...item, cardId: old.cardId, condition: old.condition, offerPrice: old.offerPrice }
-      : item
-  })
-}
-
-// Consecutive edits sharing a key collapse into one entry, so typing "2" then
-// "25" into an offer field is a single undo step rather than two.
-function pushHistory(cart, key) {
-  const top = cart.priceHistory[cart.priceHistory.length - 1]
-  if (top && top.key === key) return cart.priceHistory
-  return [...cart.priceHistory, { key, items: priceSnapshot(cart.items) }].slice(-HISTORY_LIMIT)
-}
-
-// BuyTransaction.paymentType is a single ENUM, so a split has no honest value
-// to put there. The largest slice stands in; `allocation` on the transaction
-// is what actually describes the payment.
-function dominantPayment(allocation) {
-  return (
-    Object.entries(allocation)
-      .filter(([, amount]) => Number(amount) > 0)
-      .sort((a, b) => Number(b[1]) - Number(a[1]))[0]?.[0] ?? 'cash'
-  )
-}
+const SEED_DATA = { carts: SEED_CARTS, customers: SEED_CUSTOMERS, staff: SEED_STAFF }
 
 export function DataProvider({ children }) {
-  const [carts, setCarts] = useState(SEED_CARTS)
-  const [customers, setCustomers] = useState(SEED_CUSTOMERS)
-
-  // Refs, not state. Postgres would be issuing these ids; nothing renders
-  // from them, and a ref can be read and bumped inside a setCarts updater
-  // without making that updater impure or going stale between two calls in
-  // the same tick.
-  const nextCartId = useRef(4)
-  const nextItemId = useRef(7)
-  const nextCustomerId = useRef(5)
-
-  const createCart = useCallback(({ customerId, buyerIds = [] }) => {
-    const id = nextCartId.current++
-    setCarts((prev) => [
-      ...prev,
-      {
-        id,
-        customerId: Number(customerId),
-        status: IN_PROGRESS,
-        buyerIds: [...buyerIds],
-        createdAt: new Date().toISOString(),
-        transaction: null,
-        priceHistory: [],
-        items: [],
-      },
-    ])
-    return id
-  }, [])
-
-  const addItem = useCallback((cartId, { cardId, condition, quantity = 1, offerPrice }) => {
-    const card = cardById(cardId)
-    const cond = condition ?? defaultCondition(card)
-    // Allocated up front so the updater below stays pure. If the add stacks
-    // onto an existing line this id goes unused, which only leaves a gap.
-    const itemId = nextItemId.current++
-
-    setCarts((prev) =>
-      prev.map((cart) => {
-        if (cart.id !== cartId) return cart
-
-        // Same card at the same condition stacks onto the existing line
-        // rather than opening a second one -- except graded, which can't.
-        const existing = cart.items.find((i) => i.cardId === cardId && i.condition === cond)
-        if (existing && !isGraded(card)) {
-          return {
-            ...cart,
-            items: cart.items.map((i) =>
-              i === existing ? { ...i, quantity: clampQuantity(card, i.quantity + quantity) } : i,
-            ),
-          }
-        }
-        if (existing) return cart
-
-        const price = offerPrice ?? priceFor(card, 'buyPrice', cond) ?? 0
-        const item = {
-          id: itemId,
-          cardId,
-          condition: cond,
-          quantity: clampQuantity(card, quantity),
-          offerPrice: price,
-        }
-        return { ...cart, items: [...cart.items, item] }
-      }),
-    )
-  }, [])
-
-  const updateItem = useCallback((cartId, itemId, patch) => {
-    // Quantity is not a price, so it does not open an undo step. Each of the
-    // three that are get their own key, so changing the condition and then
-    // the offer are two separate undos rather than one lumped step.
-    const priceKey =
-      patch.offerPrice !== undefined
-        ? `offer:${itemId}`
-        : patch.condition !== undefined
-          ? `condition:${itemId}`
-          : patch.cardId !== undefined
-            ? `printing:${itemId}`
-            : null
-
-    setCarts((prev) =>
-      prev.map((cart) =>
-        cart.id !== cartId
-          ? cart
-          : {
-              ...cart,
-              priceHistory: priceKey ? pushHistory(cart, priceKey) : cart.priceHistory,
-              items: cart.items.map((item) => {
-                if (item.id !== itemId) return item
-                const next = { ...item, ...patch }
-                const wasCard = cardById(item.cardId)
-                const nowCard = cardById(next.cardId)
-
-                // Switching the printing swaps which card the line points at,
-                // because each printing is its own catalog row. Both that and
-                // a condition change move the suggested price, so re-price --
-                // but only if the offer was still sitting at the old
-                // suggested price.
-                // A hand-typed offer is a negotiated number and survives.
-                const repriced = next.cardId !== item.cardId || next.condition !== item.condition
-                if (repriced) {
-                  const was = priceFor(wasCard, 'buyPrice', item.condition)
-                  if (was != null && item.offerPrice === was) {
-                    next.offerPrice =
-                      priceFor(nowCard, 'buyPrice', next.condition) ?? item.offerPrice
-                  }
-                }
-
-                next.quantity = clampQuantity(nowCard, next.quantity)
-                return next
-              }),
-            },
-      ),
-    )
-  }, [])
-
-  const removeItem = useCallback((cartId, itemId) => {
-    setCarts((prev) =>
-      prev.map((cart) =>
-        cart.id !== cartId ? cart : { ...cart, items: cart.items.filter((i) => i.id !== itemId) },
-      ),
-    )
-  }, [])
-
-  // Negotiating on the whole pile rather than card by card: "I'll give you
-  // $500 for the lot." Replaces every offer at once -- which is why it does
-  // not go through updateItem, whose re-pricing rule would fight it.
-  const setCartTotal = useCallback((cartId, targetTotal) => {
-    setCarts((prev) =>
-      prev.map((cart) => {
-        if (cart.id !== cartId) return cart
-        const { offers } = distributeTotal(cart.items, targetTotal)
-        return {
-          ...cart,
-          // One undo step per retotal, never coalesced: each is a deliberate
-          // act, unlike the keystrokes inside a single offer field.
-          priceHistory: [
-            ...cart.priceHistory,
-            { key: `total:${Date.now()}`, items: priceSnapshot(cart.items) },
-          ].slice(-HISTORY_LIMIT),
-          items: cart.items.map((item, i) => ({ ...item, offerPrice: offers[i] })),
-        }
-      }),
-    )
-  }, [])
-
-  const undoPrice = useCallback((cartId) => {
-    setCarts((prev) =>
-      prev.map((cart) => {
-        if (cart.id !== cartId || cart.priceHistory.length === 0) return cart
-        const previous = cart.priceHistory[cart.priceHistory.length - 1]
-        return {
-          ...cart,
-          priceHistory: cart.priceHistory.slice(0, -1),
-          items: restorePrices(cart.items, previous.items),
-        }
-      }),
-    )
-  }, [])
-
-  // Walk-ins who have never sold to the shop before. shopifyCustomerId is
-  // NOT NULL and unique on the model, but a real one only exists once
-  // Shopify has been told about the customer -- so this mints a local
-  // placeholder and flags it for the sync that does not exist yet.
-  const addCustomer = useCallback(({ firstName, lastName, phoneNumber, email }) => {
-    const id = nextCustomerId.current++
-    setCustomers((prev) => [
-      ...prev,
-      {
-        id,
-        shopifyCustomerId: `local:pending/${id}`,
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        phoneNumber: phoneNumber?.trim() || null,
-        email: email?.trim() || null,
-      },
-    ])
-    return id
-  }, [])
-
-  const toggleBuyer = useCallback((cartId, userId) => {
-    setCarts((prev) =>
-      prev.map((cart) => {
-        if (cart.id !== cartId) return cart
-        const assigned = cart.buyerIds.includes(userId)
-        return {
-          ...cart,
-          buyerIds: assigned
-            ? cart.buyerIds.filter((id) => id !== userId)
-            : [...cart.buyerIds, userId],
-        }
-      }),
-    )
-  }, [])
-
-  const completeCart = useCallback((cartId, { allocation, completedById }) => {
-    setCarts((prev) =>
-      prev.map((cart) =>
-        cart.id !== cartId
-          ? cart
-          : {
-              ...cart,
-              status: COMPLETED,
-              transaction: {
-                id: cart.id,
-                allocation: { ...allocation },
-                // Kept so the existing ENUM column still has something to
-                // take. It is lossy for a split -- `allocation` is the truth.
-                paymentType: dominantPayment(allocation),
-                completedById,
-                totalPrice: cartTotal(cart),
-                completedAt: new Date().toISOString(),
-              },
-            },
-      ),
-    )
-  }, [])
-
-  const value = useMemo(
-    () => ({
-      carts,
-      customers,
-      staff: SEED_STAFF,
-      createCart,
-      addItem,
-      updateItem,
-      removeItem,
-      setCartTotal,
-      undoPrice,
-      addCustomer,
-      toggleBuyer,
-      completeCart,
-    }),
-    [
-      carts,
-      customers,
-      createCart,
-      addItem,
-      updateItem,
-      removeItem,
-      setCartTotal,
-      undoPrice,
-      addCustomer,
-      toggleBuyer,
-      completeCart,
-    ],
-  )
-
-  return <DataContext.Provider value={value}>{children}</DataContext.Provider>
+  return <DataContext.Provider value={SEED_DATA}>{children}</DataContext.Provider>
 }
 
 export function useData() {

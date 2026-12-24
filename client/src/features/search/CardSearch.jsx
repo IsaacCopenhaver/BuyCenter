@@ -1,16 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import {
-  GAMES,
-  SETS,
-  conditionLabel,
-  defaultCondition,
-  money,
-  priceFor,
-  searchResults,
-} from '@/shared/data/catalog.js'
+import { conditionLabel, defaultCondition, money } from '@/shared/data/catalog.js'
+import { startingOffer } from '@/shared/data/offers.js'
 import Banner from '@/shared/ui/Banner.jsx'
 import CardImage from '@/shared/ui/CardImage.jsx'
 import ResultRow from './ResultRow.jsx'
+import { useCardSearch } from './useCardSearch.js'
+import { useCatalogLookups } from './useCatalogLookups.js'
 import './CardSearch.css'
 
 const LIMIT = 25
@@ -23,31 +18,37 @@ const FEEDBACK_MS = 2600
  * difference between the two uses, so the cart and the search page can never
  * drift apart on how a card is found or displayed.
  *
- * Searching is synchronous against the dummy catalog today. When this moves to
- * GET /api/cards the `results` memo becomes a fetch with debounce, and nothing
- * else in this file changes.
+ * Searches GET /api/cards through useCardSearch.
  */
 export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' }) {
   const [query, setQuery] = useState('')
   const [gameId, setGameId] = useState('')
   const [setId, setSetId] = useState('')
-  const [type, setType] = useState('')
   const [openGrid, setOpenGrid] = useState(null)
   const [added, setAdded] = useState(null)
   const searchId = useId()
   const inputRef = useRef(null)
 
+  // Filter options: the real games and sets, loaded once.
+  const { games, sets } = useCatalogLookups()
+
   // Narrow the set list to the chosen game, so the picker can't offer a
   // combination that returns nothing by construction.
   const setsForGame = useMemo(
-    () => (gameId ? SETS.filter((s) => s.gameId === Number(gameId)) : SETS),
-    [gameId],
+    () => (gameId ? sets.filter((s) => s.gameId === Number(gameId)) : sets),
+    [gameId, sets],
   )
 
-  const results = useMemo(
-    () => searchResults(query, { gameId, setId, type }),
-    [query, gameId, setId, type],
-  )
+  const {
+    groups: results,
+    total,
+    loading,
+    error,
+  } = useCardSearch(query, {
+    limit: LIMIT,
+    gameId,
+    setId,
+  })
 
   // The confirmation clears itself; without the timer it would sit there
   // claiming the last card was "just added" minutes later.
@@ -59,6 +60,15 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
 
   const shown = results.slice(0, LIMIT)
   const searching = query.trim().length > 0
+
+  function countText() {
+    if (!searching) return 'Type to search the catalog.'
+    if (error) return `Search failed: ${error}`
+    if (loading) return 'Searching…'
+    if (total === 0) return 'No cards match.'
+    const more = total > LIMIT ? ` — showing the first ${LIMIT}` : ''
+    return `${total} card${total === 1 ? '' : 's'}${more}`
+  }
 
   function changeGame(next) {
     setGameId(next)
@@ -97,7 +107,7 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Name, number, set, printing, or cert number"
+            placeholder="Card name"
             autoFocus={autoFocus}
             autoComplete="off"
           />
@@ -108,7 +118,7 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
             <span className="muted">Game</span>
             <select value={gameId} onChange={(e) => changeGame(e.target.value)}>
               <option value="">All games</option>
-              {GAMES.map((game) => (
+              {games.map((game) => (
                 <option key={game.id} value={game.id}>
                   {game.name}
                 </option>
@@ -128,9 +138,15 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
             </select>
           </label>
 
+          {/* Disabled until graded cards are supported: the API serves raw cards
+              only, so another choice would change nothing. */}
           <label>
             <span className="muted">Type</span>
-            <select value={type} onChange={(e) => setType(e.target.value)}>
+            <select
+              value="raw"
+              disabled
+              title="Graded cards aren't supported yet, so searches return raw cards only."
+            >
               <option value="">Raw and graded</option>
               <option value="raw">Raw only</option>
               <option value="graded">Graded only</option>
@@ -146,15 +162,7 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
       {/* Just the count now. The add confirmation moved to the banner, which
           is the live region that announces it -- leaving it here too would
           have a screen reader read every add twice. */}
-      <p className="search-count muted">
-        {!searching
-          ? 'Type to search the catalog.'
-          : results.length === 0
-            ? 'No cards match.'
-            : `${results.length} card${results.length === 1 ? '' : 's'}${
-                results.length > LIMIT ? ` — showing the first ${LIMIT}` : ''
-              }`}
-      </p>
+      <p className="search-count muted">{countText()}</p>
 
       <Banner onDismiss={added ? () => setAdded(null) : undefined}>
         {added && (
@@ -170,7 +178,7 @@ export default function CardSearch({ onAdd, autoFocus = false, addLabel = 'Add' 
               </span>
               <span className="banner-meta">
                 {added.card.printing} · {conditionLabel(added.condition)} ·{' '}
-                {money(priceFor(added.card, 'buyPrice', added.condition))} each
+                {money(startingOffer(added.card, added.condition))} each
               </span>
             </span>
           </>
